@@ -57,12 +57,16 @@ See [Documentation](#documentation) below to build the site locally.
 
 End-to-end chat needs a `delivery_module` available to the host at runtime; the
 flake pins [`logos-delivery-module`](https://github.com/logos-co/logos-delivery-module)
-master, which runs logos-delivery master after v0.41.0-rc.2. `logos.test` runs
-relay RLN, so sending there needs delivery's optional `rln_module`, which brings
-`rln_lez_module` and `membership_allocation_client_module`, and an RLN membership
-(see delivery's
+master, which runs logos-delivery master after v0.41.0-rc.2. `delivery_module`
+requires `rln_module`, which brings `rln_lez_module` and
+`membership_allocation_client_module`, so all three must be installed beside it
+on every network; the flake re-exports them as `.#rln_module-lgx`,
+`.#rln_lez_module-lgx` and `.#membership_allocation_client_module-lgx`.
+`logos.test` runs relay RLN, so sending there also needs an RLN membership (see
+delivery's
 [RLN guide](https://github.com/logos-co/logos-delivery-module/blob/master/docs/pages/rln.md)).
-`logos.dev` runs without RLN.
+`logos.dev` runs without RLN. `delivery_module`, and so `chat_module`, does not
+load on Windows, where the RLN chain has no build.
 Load `chat_module` via `logoscore` or Basecamp.
 
 Bring-up is `init(config)`, taking a `ChatConfig` record whose every field is
