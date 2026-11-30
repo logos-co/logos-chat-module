@@ -13,7 +13,7 @@
   inputs = {
     logos-module-builder.url = "github:logos-co/logos-module-builder/0.3.1";
 
-    logos-delivery-module.url = "github:logos-co/logos-delivery-module";
+    logos-delivery-module.url = "github:logos-co/logos-delivery-module/b39a0180645cd880bd2b0fec107b79adc4cba01c";
   };
 
   outputs = inputs@{ self, logos-module-builder, logos-delivery-module, ... }:
@@ -63,12 +63,12 @@
           # Re-export the matching delivery package for every target, including
           # Windows, so the two modules can be installed together.
           "delivery_module-lgx" = logos-delivery-module.packages.${system}.lgx;
-        } // nixpkgs.lib.optionalAttrs (system == "x86_64-windows") {
-          # The Windows smoke job stages the exact delivery build this module
-          # uses, along with its installable layout.
-          "delivery_module-default" = logos-delivery-module.packages.${system}.default;
-          "delivery_module-install-portable" = logos-delivery-module.packages.${system}.install-portable;
-        });
+        } // builtins.intersectAttrs {
+          # delivery_module's required RLN chain, at the revs delivery pins.
+          "rln_module-lgx" = null;
+          "rln_lez_module-lgx" = null;
+          "membership_allocation_client_module-lgx" = null;
+        } logos-delivery-module.packages.${system});
 
       # `nix run .#generate` materialises the two gitignored inputs `rust-lib/`
       # references into the working tree: the provider scaffold (logos-lidl-gen
