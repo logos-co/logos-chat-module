@@ -65,8 +65,9 @@ on every network; the flake re-exports them as `.#rln_module-lgx`,
 `logos.test` runs relay RLN, so sending there also needs an RLN membership (see
 delivery's
 [RLN guide](https://github.com/logos-co/logos-delivery-module/blob/master/docs/pages/rln.md)).
-`logos.dev` runs without RLN. `delivery_module`, and so `chat_module`, does not
-load on Windows, where the RLN chain has no build.
+`logos.dev` runs without RLN. The RLN chain has no Windows build, so the shipped
+`delivery_module` does not load on Windows yet; `chat_module`'s Windows CI runs
+against an RLN-optional test build of `delivery_module`.
 Load `chat_module` via `logoscore` or Basecamp.
 
 Bring-up is `init(config)`, taking a `ChatConfig` record whose every field is

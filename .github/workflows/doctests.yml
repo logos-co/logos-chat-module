@@ -12,8 +12,9 @@ name: Doc-Tests
 # dirs). On pull requests and pushes they join a local fleet the job starts in
 # docker (doctests/fleet/), so a run does not depend on a public fleet being up.
 # The nightly run joins the logos.dev fleet the specs name, and so can a manual
-# run. Every run uses the devnet contact registry. The Windows leg only
-# cross-builds: delivery_module's required RLN chain has no Windows build.
+# run. Every run uses the devnet contact registry. The Windows leg loads chat
+# and an RLN-optional test build of delivery in a native logosctl session,
+# calls status(), and publishes its own offline execution report.
 
 on:
   pull_request:
@@ -151,7 +152,7 @@ jobs:
 
       - name: Verify markdown generation
         run: |
-          for spec in chat-module-exchange chat-module-group; do
+          for spec in chat-module-exchange chat-module-group chat-module-windows; do
             out="${{ runner.temp }}/${spec}.md"
             nix run github:logos-co/logos-doctest -- generate \
               "doctests/${spec}.test.yaml" \
@@ -162,20 +163,33 @@ jobs:
           echo "Generated markdown successfully"
 
   windows:
-    # Compile-only: delivery_module's required RLN chain has no Windows build.
+    # The same shared runner used for delivery: build on Linux, execute the
+    # Windows section of the spec natively, and upload its HTML report. It joins
+    # no network, so the nightly logos.dev run skips it.
     if: github.event_name != 'schedule'
     uses: logos-co/logos-windows-ci/.github/workflows/windows-ci.yml@v1
     secrets: inherit
     with:
-      targets: default lgx-portable install-portable
-      assemble: '{"install-portable": ["default/lib"]}'
+      targets: >-
+        default lgx-portable install-portable
+        delivery_module-default delivery_module-install-portable-rln-optional
+      extra-targets: >-
+        {"windows-logosctl": {
+          "ref": "github:logos-co/logos-logoscore-cli#packages.x86_64-windows.ctl-bundle-dir",
+          "omit": ["lib/qt-6/plugins"]
+        }}
+      assemble: >-
+        {"install-portable": ["default/lib", "windows-logosctl/bin"],
+         "delivery_module-install-portable-rln-optional": ["delivery_module-default/lib", "windows-logosctl/bin"]}
+      doctest-spec: doctests/chat-module-windows.test.yaml
+      doctest-artifact: chat-module-doctest-report
       lgx-variant: true
       cold-derivation-budget: 120
       timeout-minutes: 90
 
   publish-report:
     name: Publish doc-test reports
-    needs: [doctests]
+    needs: [doctests, windows]
     # Run even when the doc-test fails: a failing run is exactly when you want the
     # report. Skip on forks, where GITHUB_TOKEN can't push or comment.
     if: ${{ always() && github.event.pull_request.head.repo.fork != true }}
@@ -212,7 +226,7 @@ jobs:
           echo "base=$BASE" >> "$GITHUB_OUTPUT"
           mkdir -p "site/$BASE"
           found=""
-          for os in ubuntu-latest; do
+          for os in ubuntu-latest windows-latest; do
             src="artifacts/chat-module-doctest-report-$os/index.html"
             if [ -f "$src" ]; then
               mkdir -p "site/$BASE/$os"
@@ -228,7 +242,7 @@ jobs:
             echo "<style>body{font:16px system-ui;margin:40px;max-width:640px}a{color:#2563eb}</style>"
             echo "<h1>chat-module doc-test reports</h1>"
             echo "<p><strong>$BASE</strong> · commit <code>${GITHUB_SHA::7}</code></p><ul>"
-            for os in ubuntu-latest; do
+            for os in ubuntu-latest windows-latest; do
               if [ -d "site/$BASE/$os" ]; then
                 echo "<li><a href=\"./$os/\">$os</a></li>"
               fi
@@ -264,7 +278,8 @@ jobs:
               `${marker}\n` +
               `### chat-module doc-test reports\n\n` +
               `Ubuntu runs the 1:1 and group exchanges on a local delivery ` +
-              `fleet. ` +
+              `fleet; Windows loads and calls the staged chat module with an ` +
+              `RLN-optional test build of its delivery dependency. ` +
               `Reports show the commands and output for this commit ` +
               `(\`${context.sha.slice(0,7)}\`):\n\n` +
               `${links}\n\n` +
