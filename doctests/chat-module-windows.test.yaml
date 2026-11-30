@@ -9,6 +9,9 @@ intro: |
   `logosctl` session, starts the daemon, loads `chat_module`, inspects its API,
   and calls `status()`.
 
+  `delivery_module` requires an RLN chain that has no Windows build, so this
+  test stages delivery's RLN-optional test build, which loads without it.
+
   The test uses no network. The Linux doc-tests separately exercise live
   one-to-one and group message exchanges.
 
@@ -34,7 +37,7 @@ sections:
         run: |
           test -f windows-logosctl/modules/capability_module/manifest.json
           mkdir -p windows-chat-smoke-config/modules
-          cp -R delivery_module-install-portable/modules/delivery_module windows-chat-smoke-config/modules/
+          cp -R delivery_module-install-portable-rln-optional/modules/delivery_module windows-chat-smoke-config/modules/
           cp -R install-portable/modules/chat_module windows-chat-smoke-config/modules/
         check_file: windows-chat-smoke-config/modules/chat_module/manifest.json
 

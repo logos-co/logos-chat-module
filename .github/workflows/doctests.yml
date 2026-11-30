@@ -13,8 +13,8 @@ name: Doc-Tests
 # docker (doctests/fleet/), so a run does not depend on a public fleet being up.
 # The nightly run joins the logos.dev fleet the specs name, and so can a manual
 # run. Every run uses the devnet contact registry. The Windows leg loads chat
-# and delivery in a native logosctl session, calls status(), and publishes its
-# own offline execution report.
+# and an RLN-optional test build of delivery in a native logosctl session,
+# calls status(), and publishes its own offline execution report.
 
 on:
   pull_request:
@@ -79,6 +79,7 @@ jobs:
           ref="github:logos-co/logos-chat-module/${{ steps.commit.outputs.sha }}"
           nix build --no-link "$ref#lgx" -L
           nix build --no-link "$ref#delivery_module-lgx" -L
+          nix build --no-link "$ref#rln_module-lgx" "$ref#rln_lez_module-lgx" "$ref#membership_allocation_client_module-lgx" -L
           nix build --no-link 'github:logos-co/logos-logoscore-cli#ctl' -L
 
       - name: Start the local delivery fleet
@@ -171,7 +172,7 @@ jobs:
     with:
       targets: >-
         default lgx-portable install-portable
-        delivery_module-default delivery_module-install-portable
+        delivery_module-default delivery_module-install-portable-rln-optional
       extra-targets: >-
         {"windows-logosctl": {
           "ref": "github:logos-co/logos-logoscore-cli#packages.x86_64-windows.ctl-bundle-dir",
@@ -179,7 +180,7 @@ jobs:
         }}
       assemble: >-
         {"install-portable": ["default/lib", "windows-logosctl/bin"],
-         "delivery_module-install-portable": ["delivery_module-default/lib", "windows-logosctl/bin"]}
+         "delivery_module-install-portable-rln-optional": ["delivery_module-default/lib", "windows-logosctl/bin"]}
       doctest-spec: doctests/chat-module-windows.test.yaml
       doctest-artifact: chat-module-doctest-report
       lgx-variant: true
@@ -277,8 +278,8 @@ jobs:
               `${marker}\n` +
               `### chat-module doc-test reports\n\n` +
               `Ubuntu runs the 1:1 and group exchanges on a local delivery ` +
-              `fleet; Windows loads and calls the staged chat module with its ` +
-              `delivery dependency. ` +
+              `fleet; Windows loads and calls the staged chat module with an ` +
+              `RLN-optional test build of its delivery dependency. ` +
               `Reports show the commands and output for this commit ` +
               `(\`${context.sha.slice(0,7)}\`):\n\n` +
               `${links}\n\n` +

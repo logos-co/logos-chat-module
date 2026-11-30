@@ -13,7 +13,7 @@
   inputs = {
     logos-module-builder.url = "github:logos-co/logos-module-builder/0.3.1";
 
-    logos-delivery-module.url = "github:logos-co/logos-delivery-module";
+    logos-delivery-module.url = "github:logos-co/logos-delivery-module/v0.4.0-rc.5";
   };
 
   outputs = inputs@{ self, logos-module-builder, logos-delivery-module, ... }:
@@ -63,11 +63,17 @@
           # Re-export the matching delivery package for every target, including
           # Windows, so the two modules can be installed together.
           "delivery_module-lgx" = logos-delivery-module.packages.${system}.lgx;
-        } // nixpkgs.lib.optionalAttrs (system == "x86_64-windows") {
-          # The Windows smoke job stages the exact delivery build this module
-          # uses, along with its installable layout.
+        } // builtins.intersectAttrs {
+          # delivery_module's required RLN chain, at the revs delivery pins.
+          "rln_module-lgx" = null;
+          "rln_lez_module-lgx" = null;
+          "membership_allocation_client_module-lgx" = null;
+        } logos-delivery-module.packages.${system}
+        // nixpkgs.lib.optionalAttrs (system == "x86_64-windows") {
+          # The Windows smoke job stages delivery's RLN-optional test build,
+          # along with the DLL closure it shares with the shipped one.
           "delivery_module-default" = logos-delivery-module.packages.${system}.default;
-          "delivery_module-install-portable" = logos-delivery-module.packages.${system}.install-portable;
+          "delivery_module-install-portable-rln-optional" = logos-delivery-module.packages.${system}.install-portable-rln-optional;
         });
 
       # `nix run .#generate` materialises the two gitignored inputs `rust-lib/`

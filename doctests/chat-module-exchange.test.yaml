@@ -48,13 +48,13 @@ prerequisites:
   - "**Network access.** The two delivery nodes discover each other over the `logos.dev` Waku fleet, which needs no RLN membership to send; an isolated sandbox won't complete the exchange. Expect ~5-40s for each delivery node to start and up to ~2 min for messages to propagate."
 
 sections:
-  - title: "Build logosctl and the two modules"
+  - title: "Build logosctl and the modules"
     step: true
     text: |
       One tool drives the exchange: `logosctl`, the headless module runtime, which
       also installs packages and bundles `capability_module` under `logos/modules/`.
-      Then the two modules the daemons load: `chat_module`, and its runtime
-      dependency `delivery_module`.
+      Then the modules the daemons load: `chat_module`, its runtime
+      dependency `delivery_module`, and the RLN chain `delivery_module` requires.
 
       `chat_module` is built as `#lgx`, and `delivery_module` as
       `#delivery_module-lgx`, a passthrough this flake re-exports from its own
@@ -79,6 +79,22 @@ sections:
         post_text: |
           Built from `chat_module`'s own flake, so the running `delivery_module` is
           the exact rev `chat_module` is built against.
+
+      - title: "Build delivery_module's RLN chain"
+        run: |
+          nix build "github:logos-co/logos-chat-module{release}#rln_module-lgx" -o rln-lgx
+          nix build "github:logos-co/logos-chat-module{release}#rln_lez_module-lgx" -o rln-lez-lgx
+          nix build "github:logos-co/logos-chat-module{release}#membership_allocation_client_module-lgx" -o allocation-client-lgx
+        code_block: |
+          nix build 'github:logos-co/logos-chat-module#rln_module-lgx' -o rln-lgx
+          nix build 'github:logos-co/logos-chat-module#rln_lez_module-lgx' -o rln-lez-lgx
+          nix build 'github:logos-co/logos-chat-module#membership_allocation_client_module-lgx' -o allocation-client-lgx
+        check_file: "allocation-client-lgx"
+        post_text: |
+          `delivery_module` requires `rln_module`, which requires `rln_lez_module`
+          and `membership_allocation_client_module`. It does not load without
+          all three, even on a network without RLN such as `logos.dev`. These
+          passthroughs build them at the revs `delivery_module` pins.
 
   - title: "Start two isolated daemons"
     step: true
@@ -112,28 +128,30 @@ sections:
   - title: "Install and load the modules"
     step: true
     text: |
-      Each daemon installs into its own session, so both `.lgx`s go into Alice's
-      and into Bob's.
+      Each daemon installs into its own session, so every `.lgx` goes into
+      Alice's and into Bob's.
     steps:
-      - title: "Install both modules into each session"
+      - title: "Install the modules into each session"
         text: |
           A path ending in `.lgx` installs from disk, with no catalog involved, and
-          one command takes both. Local builds are unsigned, which the session's
+          one command takes them all. Local builds are unsigned, which the session's
           default policy accepts with a warning. `-y` confirms, since there is no
           terminal to ask on.
         run: |
           set -e
           for who in alice bob; do
-            ./logos/bin/logosctl --config-dir "$who" install delivery-lgx/*.lgx chat-lgx/*.lgx -y
+            ./logos/bin/logosctl --config-dir "$who" install delivery-lgx/*.lgx rln-lgx/*.lgx rln-lez-lgx/*.lgx allocation-client-lgx/*.lgx chat-lgx/*.lgx -y
             test -f "$who/modules/delivery_module/manifest.json"
+            test -f "$who/modules/rln_module/manifest.json"
             test -f "$who/modules/chat_module/manifest.json"
           done
         code_block: |
-          logosctl --config-dir alice install delivery-lgx/*.lgx chat-lgx/*.lgx -y
-          logosctl --config-dir bob   install delivery-lgx/*.lgx chat-lgx/*.lgx -y
+          logosctl --config-dir alice install delivery-lgx/*.lgx rln-lgx/*.lgx rln-lez-lgx/*.lgx allocation-client-lgx/*.lgx chat-lgx/*.lgx -y
+          logosctl --config-dir bob   install delivery-lgx/*.lgx rln-lgx/*.lgx rln-lez-lgx/*.lgx allocation-client-lgx/*.lgx chat-lgx/*.lgx -y
         expect_contains:
           - '"status":"ok"'
           - "delivery_module"
+          - "rln_module"
           - "chat_module"
       - title: "Load chat_module on each (delivery_module auto-resolves)"
         run: |
@@ -144,7 +162,7 @@ sections:
           logosctl --config-dir bob   module load chat_module
         expect_contains:
           - "delivery_module"
-        post_text: "`chat_module` declares `dependencies: [delivery_module]`, so the host loads delivery_module on each daemon automatically."
+        post_text: "`chat_module` declares `dependencies: [delivery_module]`, so the host loads delivery_module, and with it the RLN chain, on each daemon automatically."
 
   - title: "Bring both instances online"
     step: true
@@ -392,7 +410,7 @@ sections:
         expect_contains:
           - '"status":"not_running"'
       - title: "Start it again on the same config dir"
-        text: "The session still holds both installed modules, so nothing is reinstalled."
+        text: "The session still holds the installed modules, so nothing is reinstalled."
         run: "HOME=\"$PWD/home-alice\" ./logos/bin/logosctl --config-dir alice daemon start --detach"
         code_block: "logosctl --config-dir alice daemon start --detach"
         expect_contains:
