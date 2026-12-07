@@ -37,6 +37,7 @@ what_you_learn:
   - "How a sender learns that another member received its message"
   - "How members confirm they hold one group state, by the epoch and fingerprint in `get_debug_data`"
   - "How each member tells every other member's `sync` against its own"
+  - "How a member who missed a message fetches it from a Store node once a later message names it"
 
 prerequisites:
   - |
@@ -544,6 +545,169 @@ sections:
           carries its sender's epoch data, so every member reads Alice and
           Carol, who have sent, as `synced`. An instance's own entry is always
           `synced`.
+
+  - title: "A member who missed a message fetches it from Store"
+    step: true
+    text: |
+      Delivery hands an instance only the messages on the topics its node
+      subscribes. Here Carol's node drops the group's topic while Alice sends,
+      so the message never reaches Carol live, and subscribes again later.
+      Bob's reply names Alice's message, so Carol's `chat_module` sees that it
+      is missing one and asks a Store node of the delivery network for it.
+
+      `chat_module` itself never drops a topic: this calls `delivery_module`
+      directly to stand in for a node that was offline for a while.
+    steps:
+      - title: "Carol's node drops the group's topic"
+        run: |
+          set -eu
+          topics() {
+            find "$1/logs" -type f -exec cat {} + \
+              | sed -n 's/.*DeliveryModuleImpl::subscribe called with contentTopic: \([^ ]*\).*/\1/p' | sort -u
+          }
+          shared=$(topics alice > alice-topics.txt; topics carol | comm -12 alice-topics.txt -)
+          [ "$(printf '%s\n' "$shared" | grep -c .)" = 1 ] \
+            || { echo "expected one topic Alice and Carol share, got: $shared" >&2; exit 1; }
+          printf '%s' "$shared" > group-topic.txt
+          out=$(./logos/bin/logosctl --config-dir carol call delivery_module unsubscribe "$shared")
+          echo "$out"
+          echo "$out" | jq -e '.result.success == true' >/dev/null || { echo "unsubscribe failed: $out" >&2; exit 1; }
+          echo "CAROL_DROPPED_TOPIC $shared"
+        code_block: |
+          # the group's topic: the one Alice's and Carol's nodes both subscribed
+          logosctl --config-dir carol call delivery_module unsubscribe "$GROUP_TOPIC"
+        expect_contains:
+          - "CAROL_DROPPED_TOPIC /"
+        post_text: |
+          `delivery_module` reports no list of subscriptions, so the topic comes
+          from its own log lines: besides its own inbox, each node subscribed
+          the group's topic, the only one Alice and Carol share.
+      - title: "Alice sends; Bob gets it, Carol doesn't"
+        run: |
+          set -eu
+          gid=$(cat group-id.txt)
+          addr=$(cat alice-addr.txt)
+          date +%s > missed-sent-at.txt
+          out=$(./logos/bin/logosctl --config-dir alice call chat_module send_message "$gid" next-pick-dune)
+          date +%s > missed-sent-done.txt
+          echo "$out" | jq -e '.result.success == true' >/dev/null || { echo "alice could not send: $out" >&2; exit 1; }
+          got=""
+          for i in $(seq 1 30); do
+            ok=$(./logos/bin/logosctl --config-dir bob call chat_module get_messages "$gid" 2>/dev/null | jq -r --arg a "$addr" '.result[]? | select(.content == "next-pick-dune") | select(.sender == $a) | .content' || true)
+            if [ -n "$ok" ]; then got=1; break; fi
+            sleep 4
+          done
+          [ -n "$got" ] || { echo "bob never received next-pick-dune" >&2; tail -n 40 bob/logs/daemon.log >&2; exit 1; }
+          echo "BOB_GOT_NEXT_PICK"
+          held=$(./logos/bin/logosctl --config-dir carol call chat_module get_messages "$gid" 2>carol-held.err || true)
+          echo "$held" | jq -e '.status == "ok" and all(.result[]?; .content != "next-pick-dune")' >/dev/null \
+            || { echo "carol's messages failed to read, or hold next-pick-dune with the topic dropped: $held $(cat carol-held.err)" >&2; exit 1; }
+          echo "CAROL_MISSED_NEXT_PICK"
+        code_block: |
+          logosctl --config-dir alice call chat_module send_message "$GROUP_ID" next-pick-dune
+          # Bob's get_messages lists it; Carol's does not
+          logosctl --config-dir bob   call chat_module get_messages "$GROUP_ID"
+          logosctl --config-dir carol call chat_module get_messages "$GROUP_ID"
+        expect_contains:
+          - "BOB_GOT_NEXT_PICK"
+          - "CAROL_MISSED_NEXT_PICK"
+      - title: "Wait 30 seconds from the send"
+        run: |
+          set -eu
+          gid=$(cat group-id.txt)
+          elapsed=$(($(date +%s) - $(cat missed-sent-done.txt)))
+          if [ "$elapsed" -lt 30 ]; then sleep $((30 - elapsed)); fi
+          held=$(./logos/bin/logosctl --config-dir carol call chat_module get_messages "$gid" 2>carol-held.err || true)
+          echo "$held" | jq -e '.status == "ok" and all(.result[]?; .content != "next-pick-dune")' >/dev/null \
+            || { echo "carol's messages failed to read, or hold next-pick-dune with the topic dropped: $held $(cat carol-held.err)" >&2; exit 1; }
+          echo "WAITED_STILL_MISSED"
+        code_block: |
+          # 30 seconds from Alice's send
+          sleep 30
+        expect_contains:
+          - "WAITED_STILL_MISSED"
+        post_text: |
+          Past delivery's 20-second timestamp variance, so subscribing again
+          brings no Store history that holds the message.
+      - title: "Carol subscribes again; Bob replies"
+        run: |
+          set -eu
+          gid=$(cat group-id.txt)
+          find carol/logs -type f -exec cat {} + | grep -c 'DeliveryModuleImpl::storeQuery called' > store-queries-before.txt || true
+          find carol/logs -type f -exec cat {} + | grep -c -E 'fetch: (delivery_module named no Store node|no Store node answered)' > store-failures-before.txt || true
+          out=$(./logos/bin/logosctl --config-dir carol call delivery_module subscribe "$(cat group-topic.txt)")
+          echo "$out" | jq -e '.result.success == true' >/dev/null || { echo "subscribe failed: $out" >&2; exit 1; }
+          echo "CAROL_SUBSCRIBED_AGAIN"
+          # Delivery can take a few seconds to mesh a topic it subscribes.
+          sleep 5
+          out=$(./logos/bin/logosctl --config-dir bob call chat_module send_message "$gid" count-me-in)
+          echo "$out" | jq -e '.result.success == true' >/dev/null || { echo "bob could not send: $out" >&2; exit 1; }
+          echo "BOB_REPLIED"
+        code_block: |
+          logosctl --config-dir carol call delivery_module subscribe "$GROUP_TOPIC"
+          sleep 5
+          logosctl --config-dir bob call chat_module send_message "$GROUP_ID" count-me-in
+        expect_contains:
+          - "CAROL_SUBSCRIBED_AGAIN"
+          - "BOB_REPLIED"
+      - title: "Carol fetches the missed message from Store"
+        run: |
+          set -eu
+          gid=$(cat group-id.txt)
+          a=$(cat alice-addr.txt); b=$(cat bob-addr.txt)
+          # Alice's instance resends next-pick-dune 60 seconds after sending it
+          # unless a member has acknowledged it by then, which it reports as
+          # delivered. Carol has it from Store if she has it before then, or if
+          # Alice read it delivered before then.
+          safe_until=$(($(cat missed-sent-at.txt) + 58))
+          # Each read counts as before the deadline only if it returned before it.
+          msgs=""; acked=""; got=""; read_at=0
+          for i in $(seq 1 120); do
+            if [ -z "$acked" ] \
+              && ./logos/bin/logosctl --config-dir alice call chat_module get_messages "$gid" 2>/dev/null \
+                | jq -e 'any(.result[]?; .content == "next-pick-dune" and .delivered == true)' >/dev/null 2>&1 \
+              && [ "$(date +%s)" -lt "$safe_until" ]; then
+              acked=1
+            fi
+            msgs=$(./logos/bin/logosctl --config-dir carol call chat_module get_messages "$gid" 2>/dev/null || true)
+            read_at=$(date +%s)
+            if printf '%s' "$msgs" | jq -e --arg a "$a" --arg b "$b" '
+                any(.result[]?; .content == "next-pick-dune" and .sender == $a)
+                and any(.result[]?; .content == "count-me-in" and .sender == $b)' >/dev/null 2>&1; then
+              got=1; break
+            fi
+            sleep 1
+          done
+          [ -n "$got" ] || { echo "carol did not get the message she missed: $msgs" >&2; tail -n 40 carol/logs/daemon.log >&2; exit 1; }
+          echo "CAROL_HAS_NEXT_PICK"
+          [ -n "$acked" ] || [ "$read_at" -lt "$safe_until" ] \
+            || { echo "carol got next-pick-dune after Alice's instance could have resent it" >&2; exit 1; }
+          logs=$(find carol/logs -type f -exec cat {} +)
+          queries=$(printf '%s\n' "$logs" | grep -c 'DeliveryModuleImpl::storeQuery called' || true)
+          failures=$(printf '%s\n' "$logs" | grep -c -E 'fetch: (delivery_module named no Store node|no Store node answered)' || true)
+          [ "$queries" -gt "$(cat store-queries-before.txt)" ] \
+            || { echo "carol has the missed message, but her node ran no Store query for it" >&2; exit 1; }
+          [ "$failures" -eq "$(cat store-failures-before.txt)" ] \
+            || { echo "carol's node logged a failed Store fetch:" >&2; printf '%s\n' "$logs" | grep -E 'fetch: (delivery_module named no Store node|no Store node answered)' | tail -n 5 >&2; exit 1; }
+          echo "CAROL_FETCHED_FROM_STORE"
+        code_block: |
+          # next-pick-dune from Alice and count-me-in from Bob are both listed
+          logosctl --config-dir carol call chat_module get_messages "$GROUP_ID"
+        expect_contains:
+          - "CAROL_HAS_NEXT_PICK"
+          - "CAROL_FETCHED_FROM_STORE"
+        post_text: |
+          Carol's instance receives Bob's reply live, and it names
+          next-pick-dune among the messages Bob had received. Carol's instance
+          has no such message, so it asks the Store nodes `delivery_module`
+          names for it by its hash, and lists it under Alice's address once the
+          answer arrives. Her node's log shows the Store query.
+
+          Members don't forward each other's messages, but Alice's instance
+          resends one that no member has acknowledged 60 seconds after sending
+          it, and that resend would reach Carol live. So the check also wants
+          Carol to have it before then, or Alice's instance to read it
+          `delivered` before then: an acknowledged message is never resent.
 
   - title: "Stop the daemons"
     step: true
