@@ -8,7 +8,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
-    <title>API reference &#8212; Logos Chat Module 0.3.0 documentation</title>
+    <title>API reference &#8212; Logos Chat Module 0.4.1 documentation</title>
   
   
   
@@ -39,14 +39,14 @@
   <link rel="preload" as="script" href="../_static/scripts/bootstrap.js?digest=55c26ed414f5f8a31ebb" />
 <link rel="preload" as="script" href="../_static/scripts/pydata-sphinx-theme.js?digest=55c26ed414f5f8a31ebb" />
 
-    <script src="../_static/documentation_options.js?v=e259d695"></script>
+    <script src="../_static/documentation_options.js?v=c87aa342"></script>
     <script src="../_static/doctools.js?v=fd6eb6e6"></script>
     <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script>DOCUMENTATION_OPTIONS.pagename = 'pages/api_reference';</script>
     <script>
         DOCUMENTATION_OPTIONS.theme_version = '0.17.1';
         DOCUMENTATION_OPTIONS.theme_switcher_json_url = 'https://logos-co.github.io/logos-chat-module/switcher.json';
-        DOCUMENTATION_OPTIONS.theme_switcher_version_match = '0.3.0';
+        DOCUMENTATION_OPTIONS.theme_switcher_version_match = '0.4.1';
         DOCUMENTATION_OPTIONS.show_version_warning_banner =
             false;
         </script>
@@ -58,7 +58,7 @@
     <link rel="prev" title="Logos Chat Module" href="../index.html" />
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
   <meta name="docsearch:language" content="en"/>
-  <meta name="docsearch:version" content="0.3.0" />
+  <meta name="docsearch:version" content="0.4.1" />
   
     
     <script src="../_static/searchtools.js"></script>
@@ -134,7 +134,7 @@
     <img src="../_static/logos-logo-dark.png" class="logo__image only-dark pst-js-only" alt=""/>
   
   
-    <p class="title logo__title">Chat Module 0.3.0</p>
+    <p class="title logo__title">Chat Module 0.4.1</p>
   
 </a></div>
     
@@ -445,16 +445,26 @@ call shutdown() first to reconfigure. The one exception is a delivery that
 failed before its node started: the call then starts delivery again, on its
 own delivery_preset. The delivery node outlives shutdown(), so a new
 delivery_preset does not reach it.</p>
+<p>The account is published to the contact registry at
+<a class="reference external" href="https://devnet.chat-kc.logos.co">https://devnet.chat-kc.logos.co</a>, or at LOGOS_CHAT_CONTACT_REGISTRY_URL
+when the module’s environment sets it; init fails when that is unreachable.</p>
 <p>Storage lives under the instance directory the host assigns; init fails when
 the host assigned none. Two instances therefore run side by side by giving
 each host its own session directory, and need no port coordination: the
 delivery node picks its own.</p>
-<p>Conversations persist across restarts purely as history. Each init is a new
-installation with a new address, so a conversation from a previous session
-reads back with its messages and history_only set: it can be labelled and
-deleted, but it cannot be sent into or invited to, and it has no roster,
-until a member invites this installation back into the group. Restoring such
-conversations is being worked on.</p>
+<p>The first init makes this module’s account and keeps its key in the instance
+directory, and every later init runs as it, so the address and the display
+name outlive a restart. The key is stored obfuscated, not encrypted: whoever
+can read the instance directory can run as the account.</p>
+<p>Each init is a new installation of that account, which the account’s log on
+the chat registry endorses in place of the earlier ones, so a conversation
+opened with the address after a restart reaches it. The log has room for
+about 2,380 inits, fewer for each display name set; once it is full, init
+fails. Conversations persist across restarts purely as history: one from a
+previous session reads back with its messages and history_only set. It can
+be labelled and deleted, but it cannot be sent into or invited to, and it
+has no roster, until a member invites this installation back into the group.
+Restoring such conversations is being worked on.</p>
 </dd></dl>
 
 <dl class="lidl method">
@@ -462,9 +472,9 @@ conversations is being worked on.</p>
 <span class="sig-name descname"><span class="pre">shutdown</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">result</span></span></span><a class="headerlink" href="#shutdown" title="Link to this definition">#</a></dt>
 <dd><p>Stop the module: end the inbound worker, drop the chat client, and close its
 storage. Succeeds when the module was never initialised. A later init()
-starts a fresh session from the persisted state. The installation ends here:
-the next one has a new address, and this one’s conversations read back
-history_only.</p>
+starts a fresh session from the persisted state, as the same account. The
+installation ends here: the next init’s installation replaces it, and this
+one’s conversations read back history_only.</p>
 </dd></dl>
 
 <dl class="lidl method">
@@ -483,25 +493,38 @@ process fails the call instead, and a false is that failure surfacing.</p>
 </dd></dl>
 
 <dl class="lidl method">
-<dt class="sig sig-object lidl" id="get_installation_name">
-<span class="sig-name descname"><span class="pre">get_installation_name</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">tstr</span></span></span><a class="headerlink" href="#get_installation_name" title="Link to this definition">#</a></dt>
-<dd><p>This installation’s display name: the one set with set_installation_name,
-or the chat core’s own name for the installation when none was set.</p>
-</dd></dl>
-
-<dl class="lidl method">
-<dt class="sig sig-object lidl" id="set_installation_name">
-<span class="sig-name descname"><span class="pre">set_installation_name</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">name:</span> <span class="pre">tstr</span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">result</span></span></span><a class="headerlink" href="#set_installation_name" title="Link to this definition">#</a></dt>
-<dd><p>Set this installation’s display name; empty restores the default. Local to
-this installation — it is not carried to peers.</p>
-</dd></dl>
-
-<dl class="lidl method">
 <dt class="sig sig-object lidl" id="get_address">
 <span class="sig-name descname"><span class="pre">get_address</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">tstr</span></span></span><a class="headerlink" href="#get_address" title="Link to this definition">#</a></dt>
-<dd><p>The local installation address, shared out-of-band so a peer can open a
-conversation with this installation via create_conversation. Empty before
-init.</p>
+<dd><p>The address of this module’s account, shared out-of-band so a peer can open
+a conversation with it via create_conversation. It stays the same across
+restarts. Empty before init.</p>
+</dd></dl>
+
+<dl class="lidl method">
+<dt class="sig sig-object lidl" id="get_display_name">
+<span class="sig-name descname"><span class="pre">get_display_name</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">address:</span> <span class="pre">tstr</span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">tstr</span></span></span><a class="headerlink" href="#get_display_name" title="Link to this definition">#</a></dt>
+<dd><p>The name the account at address presents itself under, from its log on the
+chat registry. Empty before init, while the log has not been read, and for
+an account that set none. Answers at once: a name not read in the last 30
+minutes is read in the background, and display_name_changed reports it
+when it differs. An account picks its own name, so show it beside something
+it cannot pick, such as its address. For get_address it is the name
+set_display_name last published, or the one init read, and is never read
+from the registry.</p>
+</dd></dl>
+
+<dl class="lidl method">
+<dt class="sig sig-object lidl" id="set_display_name">
+<span class="sig-name descname"><span class="pre">set_display_name</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">display_name:</span> <span class="pre">tstr</span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">result</span></span></span><a class="headerlink" href="#set_display_name" title="Link to this definition">#</a></dt>
+<dd><p>Publish display_name as this account’s name, in its log on the chat
+registry, and raise display_name_changed for get_address. The name is
+public, and the log keeps every name the account has had. It is trimmed, and
+the call fails when nothing visible is left, when it holds a line break, a
+control character or a text-direction override, or when it is over 64 bytes
+of UTF-8. Since an empty name fails, a name can be replaced but not removed.
+Setting the name the account already has publishes nothing and raises
+nothing. A peer that read the earlier name keeps showing it until its copy
+is 30 minutes old and the name is asked for again. Fails before init.</p>
 </dd></dl>
 
 <dl class="lidl method">
@@ -516,19 +539,24 @@ Returns the new conversation’s id.</p>
 <dt class="sig sig-object lidl" id="create_group_conversation">
 <span class="sig-name descname"><span class="pre">create_group_conversation</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">name:</span> <span class="pre">tstr</span></em>, <em class="sig-param"><span class="pre">desc:</span> <span class="pre">tstr</span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">result</span></span></span><a class="headerlink" href="#create_group_conversation" title="Link to this definition">#</a></dt>
 <dd><p>Create a group conversation with this installation as its only member; grow
-it with add_group_member. Every member sees the returned convo_id. name
+it with add_group_members. Every member sees the returned convo_id. name
 and desc are the group’s shared metadata, visible to every member; both may
 be empty for an unnamed group.</p>
 </dd></dl>
 
 <dl class="lidl method">
-<dt class="sig sig-object lidl" id="add_group_member">
-<span class="sig-name descname"><span class="pre">add_group_member</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">convo_id:</span> <span class="pre">tstr</span></em>, <em class="sig-param"><span class="pre">peer_address:</span> <span class="pre">tstr</span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">result</span></span></span><a class="headerlink" href="#add_group_member" title="Link to this definition">#</a></dt>
-<dd><p>Invite every installation the account at peer_address endorses into an
-existing group conversation. The invite is committed and delivered
-asynchronously; the peer observes the conversation once its instance has
-joined. Raises conversation_updated here, and members_changed once the
-group commits the add. Fails on an unknown convo_id.</p>
+<dt class="sig sig-object lidl" id="add_group_members">
+<span class="sig-name descname"><span class="pre">add_group_members</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">convo_id:</span> <span class="pre">tstr</span></em>, <em class="sig-param"><span class="pre">peer_addresses:</span> <span class="pre">[tstr]</span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">result</span></span></span><a class="headerlink" href="#add_group_members" title="Link to this definition">#</a></dt>
+<dd><p>Invite every installation the accounts at peer_addresses endorse into an
+existing group conversation, in one commit. The add is committed at once and
+applied, with the welcomes sent, about two minutes later, unless another
+member’s commit for the same epoch is applied instead, which drops the whole
+add; each peer observes the conversation once its instance has joined.
+Raises conversation_updated here, and members_changed once this instance
+applies the add. Fails on an unknown convo_id, and while an earlier add
+here is still to be applied. An address that is malformed or cannot be
+invited fails the call and adds no one. An add naming no one, or only
+current members, does nothing and succeeds.</p>
 </dd></dl>
 
 <dl class="lidl method">
@@ -550,9 +578,20 @@ conversation reports an empty list rather than failing.</p>
 <dt class="sig sig-object lidl" id="list_group_members">
 <span class="sig-name descname"><span class="pre">list_group_members</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">convo_id:</span> <span class="pre">tstr</span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">[GroupMember]</span></span></span><a class="headerlink" href="#list_group_members" title="Link to this definition">#</a></dt>
 <dd><p>The roster of a conversation, one GroupMember per element: committed members
-first, then invites still awaiting the group’s commit. A direct conversation
+first, then invites this instance has not applied yet. A direct conversation
 reports both participants and never a pending one; an unknown conversation
 reports an empty roster.</p>
+</dd></dl>
+
+<dl class="lidl method">
+<dt class="sig sig-object lidl" id="get_debug_data">
+<span class="sig-name descname"><span class="pre">get_debug_data</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">convo_id:</span> <span class="pre">tstr</span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">result</span></span></span><a class="headerlink" href="#get_debug_data" title="Link to this definition">#</a></dt>
+<dd><p>What a conversation reports about itself for debugging, as a JSON object.
+The chat core picks the names and may change them without notice. A GroupV3
+group reports its epoch and epoch_fingerprint, and members, one entry per
+member with its signer and sync state; this module adds the account each
+member’s signer acts for. Other conversations report an empty object. Fails
+on an unknown or history_only convo_id.</p>
 </dd></dl>
 
 <dl class="lidl method">
@@ -608,8 +647,16 @@ address, which its account’s log vouches for.</p>
 
 <dl class="lidl event">
 <dt class="sig sig-object lidl" id="message_sent">
-<span class="sig-name descname"><span class="pre">message_sent</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">convo_id:</span> <span class="pre">tstr</span></em>, <em class="sig-param"><span class="pre">content:</span> <span class="pre">tstr</span></em>, <em class="sig-param"><span class="pre">timestamp_ms:</span> <span class="pre">int</span></em><span class="sig-paren">)</span><a class="headerlink" href="#message_sent" title="Link to this definition">#</a></dt>
-<dd><p>A message this installation sent was published and recorded.</p>
+<span class="sig-name descname"><span class="pre">message_sent</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">convo_id:</span> <span class="pre">tstr</span></em>, <em class="sig-param"><span class="pre">content:</span> <span class="pre">tstr</span></em>, <em class="sig-param"><span class="pre">timestamp_ms:</span> <span class="pre">int</span></em>, <em class="sig-param"><span class="pre">message_id:</span> <span class="pre">tstr</span></em><span class="sig-paren">)</span><a class="headerlink" href="#message_sent" title="Link to this definition">#</a></dt>
+<dd><p>A message this installation sent was published and recorded. message_id:
+the chat core’s id for it, as get_messages reports it.</p>
+</dd></dl>
+
+<dl class="lidl event">
+<dt class="sig sig-object lidl" id="message_delivered">
+<span class="sig-name descname"><span class="pre">message_delivered</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">convo_id:</span> <span class="pre">tstr</span></em>, <em class="sig-param"><span class="pre">message_id:</span> <span class="pre">tstr</span></em><span class="sig-paren">)</span><a class="headerlink" href="#message_delivered" title="Link to this definition">#</a></dt>
+<dd><p>Another member received a message this installation sent, so get_messages
+now reports it delivered. Raised once per message.</p>
 </dd></dl>
 
 <dl class="lidl event">
@@ -625,15 +672,16 @@ empty for direct conversations and unnamed groups.</p>
 <dt class="sig sig-object lidl" id="conversation_updated">
 <span class="sig-name descname"><span class="pre">conversation_updated</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">convo_id:</span> <span class="pre">tstr</span></em><span class="sig-paren">)</span><a class="headerlink" href="#conversation_updated" title="Link to this definition">#</a></dt>
 <dd><p>A conversation’s local metadata changed here: a nickname was set, a member
-was invited, or an invite back into a history_only conversation cleared the
-flag. Re-read it with list_conversations.</p>
+was invited, a direct conversation’s peer was learned, or an invite back
+into a history_only conversation cleared the flag. Re-read it with
+list_conversations.</p>
 </dd></dl>
 
 <dl class="lidl event">
 <dt class="sig sig-object lidl" id="members_changed">
 <span class="sig-name descname"><span class="pre">members_changed</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">convo_id:</span> <span class="pre">tstr</span></em><span class="sig-paren">)</span><a class="headerlink" href="#members_changed" title="Link to this definition">#</a></dt>
-<dd><p>The group committed a roster change. Call list_group_members for the
-roster it committed.</p>
+<dd><p>This instance applied a commit that changed the group’s roster. Call
+list_group_members for the roster it applied.</p>
 </dd></dl>
 
 <dl class="lidl event">
@@ -645,11 +693,21 @@ roster it committed.</p>
 <dl class="lidl event">
 <dt class="sig sig-object lidl" id="delivery_state_changed">
 <span class="sig-name descname"><span class="pre">delivery_state_changed</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">delivery_state:</span> <span class="pre">tstr</span></em>, <em class="sig-param"><span class="pre">detail:</span> <span class="pre">tstr</span></em>, <em class="sig-param"><span class="pre">delivery_adopted:</span> <span class="pre">bool</span></em><span class="sig-paren">)</span><a class="headerlink" href="#delivery_state_changed" title="Link to this definition">#</a></dt>
-<dd><p>The delivery node’s state changed: “initialising”, “online”, “error” or
-“stopped”, with detail carrying a human-readable reason where there is one.
-Reaching “online” is how a caller learns init() has finished bringing the
-network up. delivery_adopted is as in the Status record, and settled by the
-time the state reaches “online”.</p>
+<dd><p>The delivery node’s state changed: “initialising”, “online”, “offline”,
+“error” or “stopped”, with detail carrying a human-readable reason where
+there is one. Reaching “online” is how a caller learns init() has finished
+bringing the network up. “offline” follows it while delivery reports the
+node Disconnected, as it does for a few seconds after a start: calls still
+work, and delivery keeps trying a send for a minute. delivery_adopted is as
+in the Status record, and settled by the time the state reaches “online”.</p>
+</dd></dl>
+
+<dl class="lidl event">
+<dt class="sig sig-object lidl" id="display_name_changed">
+<span class="sig-name descname"><span class="pre">display_name_changed</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">address:</span> <span class="pre">tstr</span></em>, <em class="sig-param"><span class="pre">display_name:</span> <span class="pre">tstr</span></em><span class="sig-paren">)</span><a class="headerlink" href="#display_name_changed" title="Link to this definition">#</a></dt>
+<dd><p>A read of the log of the account at address found a display name other than
+the one get_display_name reported, or set_display_name published a new
+one for get_address. display_name is the new one.</p>
 </dd></dl>
 
 </section>
@@ -675,6 +733,13 @@ arrived, in milliseconds since the Unix epoch. Zero when the conversation
 has no messages.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">kind</span></code> (<code class="docutils literal notranslate"><span class="pre">tstr</span></code>) – “direct” (1:1) or “group”. PrivateV1 and DirectV1
 are both “direct”.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">protocol</span></code> (<code class="docutils literal notranslate"><span class="pre">tstr</span></code>, optional) – The protocol the conversation runs,
+as the chat core names it, such as “DirectV1” or “GroupV3”. Absent when
+this installation has not recorded it.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">peer</span></code> (<code class="docutils literal notranslate"><span class="pre">tstr</span></code>, optional) – A direct conversation’s other side: its
+account’s address, as create_conversation was given it or as its first
+message reported it. Absent for a group, and for an invite whose first
+message has not arrived; conversation_updated reports when it is learned.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">name</span></code> (<code class="docutils literal notranslate"><span class="pre">tstr</span></code>, optional) – A group’s shared name, set at creation
 and identical for every member. Absent for direct conversations and
 unnamed groups; distinct from the local-only <code class="docutils literal notranslate"><span class="pre">nickname</span></code>.</p></li>
@@ -700,6 +765,14 @@ false for one it received.</p></li>
 recorded (received ones), in milliseconds since the Unix epoch.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">sender</span></code> (<code class="docutils literal notranslate"><span class="pre">tstr</span></code>, optional) – Sender’s account address; unset on
 messages this installation sent.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">message_id</span></code> (<code class="docutils literal notranslate"><span class="pre">tstr</span></code>, optional) – The chat core’s id for a message
+this installation sent, which message_sent and message_delivered carry
+too. Unset on received messages.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">delivered</span></code> (<code class="docutils literal notranslate"><span class="pre">bool</span></code>) – True once another member received this
+message, which this installation sent; false until then, and on received
+messages. In a group it turns true with the first member who received it,
+not the last, and it says nothing of whether anyone read it. Only GroupV3
+reports it.</p></li>
 </ul>
 </dd></dl>
 
@@ -711,7 +784,7 @@ messages this installation sent.</p></li>
 currently holds.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">delivery_state</span></code> (<code class="docutils literal notranslate"><span class="pre">tstr</span></code>) – The delivery node’s state, same
 vocabulary as the delivery_state_changed event: “initialising”,
-“online”, “error” or “stopped”.</p></li>
+“online”, “offline”, “error” or “stopped”.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">detail</span></code> (<code class="docutils literal notranslate"><span class="pre">tstr</span></code>) – A human-readable reason for that state, empty
 when there is none.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">delivery_adopted</span></code> (<code class="docutils literal notranslate"><span class="pre">bool</span></code>) – True when delivery_module already had
@@ -728,12 +801,13 @@ with, and they may differ from delivery_preset.</p></li>
 <span class="property"><span class="pre">type</span> </span><span class="sig-name descname"><span class="pre">GroupMember</span></span><a class="headerlink" href="#record-GroupMember" title="Link to this definition">#</a></dt>
 <dd><ul class="simple">
 <li><p><code class="docutils literal notranslate"><span class="pre">address</span></code> (<code class="docutils literal notranslate"><span class="pre">tstr</span></code>) – The member’s account address.</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">pending</span></code> (<code class="docutils literal notranslate"><span class="pre">bool</span></code>) – True while the group has not committed this
-member’s add, so it cannot read the conversation yet. Only invites this
-instance sent are reported, so a member another instance invited appears
-once the group commits it. The flag clears when that commit lands; an
-invite the group never commits stays pending for the life of the
-conversation.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">pending</span></code> (<code class="docutils literal notranslate"><span class="pre">bool</span></code>) – True while this instance has not applied the
+commit adding this member, so it cannot read the conversation yet. Only
+invites this instance sent are reported, so a member another instance
+invited appears once this instance applies the commit that adds them. The
+flag clears when this instance applies its commit, about two minutes after
+the add; an invite whose commit lost to another member’s concurrent commit
+is dropped from the roster.</p></li>
 </ul>
 </dd></dl>
 
@@ -744,7 +818,9 @@ conversation.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">delivery_preset</span></code> (<code class="docutils literal notranslate"><span class="pre">tstr</span></code>, optional) – The delivery network to create
 delivery_module’s node on. A node that already exists keeps its own,
 which Status.delivery_adopted reports. Empty or absent means
-“logos.test”.</p></li>
+“logos.test”. Ignored when the module’s environment sets
+LOGOS_CHAT_DELIVERY_CONFIG_PATH, a JSON file whose object is passed to
+delivery_module’s createNode instead.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">log_level</span></code> (<code class="docutils literal notranslate"><span class="pre">tstr</span></code>, optional) – How much of the chat core’s own
 account of a run to log: “error” | “warn” | “info” | “debug” |
 “trace”. Absent or unrecognised means “info”. Read once, at init: a later
@@ -807,15 +883,16 @@ init leaves it as it was.</p></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#shutdown"><code class="docutils literal notranslate"><span class="pre">shutdown()</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#get_log_path"><code class="docutils literal notranslate"><span class="pre">get_log_path()</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#health"><code class="docutils literal notranslate"><span class="pre">health()</span></code></a></li>
-<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#get_installation_name"><code class="docutils literal notranslate"><span class="pre">get_installation_name()</span></code></a></li>
-<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#set_installation_name"><code class="docutils literal notranslate"><span class="pre">set_installation_name()</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#get_address"><code class="docutils literal notranslate"><span class="pre">get_address()</span></code></a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#get_display_name"><code class="docutils literal notranslate"><span class="pre">get_display_name()</span></code></a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#set_display_name"><code class="docutils literal notranslate"><span class="pre">set_display_name()</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#create_conversation"><code class="docutils literal notranslate"><span class="pre">create_conversation()</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#create_group_conversation"><code class="docutils literal notranslate"><span class="pre">create_group_conversation()</span></code></a></li>
-<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#add_group_member"><code class="docutils literal notranslate"><span class="pre">add_group_member()</span></code></a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#add_group_members"><code class="docutils literal notranslate"><span class="pre">add_group_members()</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#list_conversations"><code class="docutils literal notranslate"><span class="pre">list_conversations()</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#get_messages"><code class="docutils literal notranslate"><span class="pre">get_messages()</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#list_group_members"><code class="docutils literal notranslate"><span class="pre">list_group_members()</span></code></a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#get_debug_data"><code class="docutils literal notranslate"><span class="pre">get_debug_data()</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#send_message"><code class="docutils literal notranslate"><span class="pre">send_message()</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#set_conversation_nickname"><code class="docutils literal notranslate"><span class="pre">set_conversation_nickname()</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#delete_conversation"><code class="docutils literal notranslate"><span class="pre">delete_conversation()</span></code></a></li>
@@ -825,11 +902,13 @@ init leaves it as it was.</p></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#events">Events</a><ul class="nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#message_received"><code class="docutils literal notranslate"><span class="pre">message_received()</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#message_sent"><code class="docutils literal notranslate"><span class="pre">message_sent()</span></code></a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#message_delivered"><code class="docutils literal notranslate"><span class="pre">message_delivered()</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#conversation_created"><code class="docutils literal notranslate"><span class="pre">conversation_created()</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#conversation_updated"><code class="docutils literal notranslate"><span class="pre">conversation_updated()</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#members_changed"><code class="docutils literal notranslate"><span class="pre">members_changed()</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#conversation_deleted"><code class="docutils literal notranslate"><span class="pre">conversation_deleted()</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#delivery_state_changed"><code class="docutils literal notranslate"><span class="pre">delivery_state_changed()</span></code></a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#display_name_changed"><code class="docutils literal notranslate"><span class="pre">display_name_changed()</span></code></a></li>
 </ul>
 </li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#records">Records</a><ul class="nav section-nav flex-column">
