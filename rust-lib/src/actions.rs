@@ -9,7 +9,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use account_log::{
     AccountEntry, AccountLog, AccountLogDraft, AccountLogError, Ed25519SigningKey, EntryData,
@@ -21,13 +21,14 @@ use logos_account::{
 };
 use logos_generic_chat::{
     ChatClientBuilder, ClientError, ContactRegistry, DebugData, GroupMetadata, Installation,
-    PendingInstallation, RegistryPublishMode, SqliteStore, StorageConfig,
+    PendingInstallation, RegistryPublishMode, SqliteStore, StorageConfig, SyncState,
 };
 use message_store::Direction;
 
 use crate::delivery::{delivery_outcome, SdkDelivery, SdkPublisher, Subscribes};
 use crate::display_name::DisplayNameError;
-use crate::{Conversation, GroupMember, Message, Status};
+use crate::rejoin::{self, Outcome, Step, REJOIN_WAIT};
+use crate::{Conversation, GroupMember, GroupSync, Message, Status};
 
 /// The devnet registry: DirectV1 publishes this installation's key package there
 /// and fetches a peer's, and every account's log lives there too. Used unless
@@ -72,6 +73,8 @@ pub(crate) enum CoreError {
     DisplayName(#[from] DisplayNameError),
     #[error("publishing the account's log failed: {0}")]
     Account(#[from] AccountError),
+    #[error("the group is not forked")]
+    NotForked,
 }
 
 /// Failure modes for [`initialize`].
@@ -867,6 +870,64 @@ fn name_accounts(data: &mut DebugData, accounts: &[(String, String)]) {
     }
 }
 
+/// Whether this installation is in step with the group `convo_id`, and how long
+/// a rejoin request has left to be answered. Like `list_group_members` it has
+/// no error channel: an unknown or history-only conversation, or a client
+/// error (logged), reads as "unknown".
+pub(crate) fn get_group_sync(convo_id: &str) -> GroupSync {
+    let state = if check_live(convo_id).is_err() {
+        "unknown"
+    } else {
+        match with_client(|client| client.group_sync_state(convo_id)) {
+            Ok(Ok(state)) => rejoin::sync_state_str(&state),
+            Ok(Err(e)) => {
+                tracing::warn!("get_group_sync failed: {e}");
+                "unknown"
+            }
+            Err(e) => {
+                tracing::warn!("get_group_sync: {e}");
+                "unknown"
+            }
+        }
+    };
+    let wait =
+        with_display(|d| rejoin::wait_left(d.rejoins.get(convo_id).copied(), Instant::now()));
+    GroupSync {
+        state: state.to_owned(),
+        rejoin_wait_ms: wait.as_millis() as i64,
+    }
+}
+
+/// Ask the forked group `convo_id` to re-add this installation: the member
+/// libchat picks on the first call, nobody while that request may still be
+/// answered ([`REJOIN_WAIT`]), and the next member after it. Decided and sent
+/// under the client lock, so two calls at once can't both ask.
+pub(crate) fn rejoin_group(convo_id: &str) -> Result<serde_json::Value, CoreError> {
+    check_live(convo_id)?;
+    let (outcome, wait) = with_client(|client| -> Result<(Outcome, Duration), CoreError> {
+        if !matches!(client.group_sync_state(convo_id)?, SyncState::Forked { .. }) {
+            return Err(CoreError::NotForked);
+        }
+        let now = Instant::now();
+        let (sent, outcome) =
+            match rejoin::step(with_display(|d| d.rejoins.get(convo_id).copied()), now) {
+                Step::Wait(left) => return Ok((Outcome::Waiting, left)),
+                Step::Request => (client.request_readd(convo_id)?, Outcome::Requested),
+                Step::Retry => (client.retry_readd(convo_id)?, Outcome::Retried),
+            };
+        if sent == 0 {
+            return Ok((Outcome::NoOneToAsk, Duration::ZERO));
+        }
+        with_display_mut(|d| d.rejoins.insert(convo_id.to_owned(), now));
+        Ok((outcome, REJOIN_WAIT))
+    })??;
+    tracing::info!("rejoin_group {convo_id}: {}", outcome.as_str());
+    Ok(serde_json::json!({
+        "outcome": outcome.as_str(),
+        "wait_ms": wait.as_millis() as u64,
+    }))
+}
+
 pub(crate) fn list_conversations() -> Vec<Conversation> {
     with_display(|d| {
         d.state
@@ -1169,6 +1230,36 @@ pub(crate) fn record_members_changed(convo_id: &str) {
             return;
         }
         crate::emit_members_changed(convo_id);
+    });
+}
+
+/// Surface a group's new sync state (the client's `GroupSyncChanged` event).
+/// A group no longer forked forgets its rejoin request, so a later fork starts
+/// with a fresh one. Called from the event consumer thread; takes only the
+/// display lock.
+pub(crate) fn record_group_sync_changed(convo_id: &str, state: &SyncState) {
+    let state = rejoin::sync_state_str(state);
+    with_display_mut(|d| {
+        if state != "forked" {
+            d.rejoins.remove(convo_id);
+        }
+        if d.state.deleted.contains(convo_id) || !d.state.chats.contains_key(convo_id) {
+            return;
+        }
+        crate::emit_group_sync_changed(convo_id, state);
+    });
+}
+
+/// Surface that a re-add this installation asked for landed (the client's
+/// `ConversationRejoined` event). Called from the event consumer thread; takes
+/// only the display lock.
+pub(crate) fn record_group_rejoined(convo_id: &str) {
+    with_display_mut(|d| {
+        d.rejoins.remove(convo_id);
+        if d.state.deleted.contains(convo_id) || !d.state.chats.contains_key(convo_id) {
+            return;
+        }
+        crate::emit_group_rejoined(convo_id);
     });
 }
 

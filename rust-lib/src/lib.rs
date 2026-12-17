@@ -41,6 +41,7 @@ mod module;
 mod names;
 mod panic_hook;
 mod persistence;
+mod rejoin;
 
 use serde_json::Value;
 
@@ -190,6 +191,14 @@ impl ChatModule for ChatModuleImpl {
         actions::get_debug_data(&convo_id)
             .map(Value::Object)
             .map_err(|e| e.to_string())
+    }
+
+    fn get_group_sync(&mut self, convo_id: String) -> GroupSync {
+        actions::get_group_sync(&convo_id)
+    }
+
+    fn rejoin_group(&mut self, convo_id: String) -> Result<Value, String> {
+        actions::rejoin_group(&convo_id).map_err(|e| e.to_string())
     }
 
     fn send_message(&mut self, convo_id: String, content: String) -> Result<Value, String> {

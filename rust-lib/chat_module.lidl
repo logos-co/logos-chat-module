@@ -102,6 +102,19 @@ module chat_module {
     ; lost to another member's concurrent commit is dropped from the roster.
     pending: bool
   }
+  type GroupSync {
+    ; Whether this installation still agrees with the group's other members:
+    ; "synced", "lagging" (a member is ahead, and this one is catching up),
+    ; "suspect" (a hint of a fork, not yet confirmed), "forked" (it left the
+    ; group's state and cannot read part of it; rejoin_group asks to be brought
+    ; back), or "unknown" (not yet learned, and always for a direct
+    ; conversation).
+    state: tstr
+    ; How long, in milliseconds, a rejoin_group request already sent has left
+    ; to be answered; zero when none is waiting. rejoin_group asks no one new
+    ; until it reaches zero.
+    rejoin_wait_ms: int
+  }
 
   ; --- lifecycle ---
   type ChatConfig {
@@ -234,6 +247,27 @@ module chat_module {
   ; account each member's signer acts for. Other conversations report an empty
   ; object. Fails on an unknown or history_only convo_id.
   method get_debug_data(convo_id: tstr) -> result
+  ; Whether this installation is in step with the group convo_id, and whether
+  ; a rejoin request is waiting. A conversation that is unknown, history_only or
+  ; direct, and a chat core that cannot tell, report "unknown" with no wait.
+  method get_group_sync(convo_id: tstr) -> GroupSync
+  ; Ask a forked group to bring this installation back in, for a single "Rejoin"
+  ; control. The first call asks one member of the group's prevailing branch to
+  ; re-add this installation; that member removes its old place in the group and
+  ; adds it afresh. A call while that request may still be answered (six minutes,
+  ; get_group_sync's rejoin_wait_ms) sends nothing; one after it asks the next
+  ; member, since asking two at once would fork the group again. group_rejoined
+  ; follows once a re-add lands; messages sent meanwhile on the other branch are
+  ; not recovered.
+  ;
+  ; On success the value is an object: outcome, one of "requested" (a request
+  ; went out), "retried" (it went to the next member), "waiting" (nothing was
+  ; sent; the earlier request may still be answered) or "no_one_to_ask" (no
+  ; member can answer yet, as when no branch outranks this one or no other member
+  ; vouched for it; a later call may succeed), and wait_ms, as rejoin_wait_ms.
+  ; Fails on an unknown or history_only convo_id, and on a group whose
+  ; get_group_sync state is not "forked".
+  method rejoin_group(convo_id: tstr) -> result
   ; Encrypt content and publish it to the conversation, then record it here and
   ; raise message_sent. Success means the message was handed to delivery_module,
   ; not that delivery sent it or that any peer received it. Fails on an unknown
@@ -280,6 +314,13 @@ module chat_module {
   event members_changed(convo_id: tstr)
   ; A conversation was deleted on this installation.
   event conversation_deleted(convo_id: tstr)
+  ; A group's get_group_sync state changed to state. On "forked" this
+  ; installation can no longer read part of the group: offer rejoin_group.
+  event group_sync_changed(convo_id: tstr, state: tstr)
+  ; A re-add rejoin_group asked for landed: the group is readable again from the
+  ; commit that re-added this installation. Messages sent on the other branch
+  ; meanwhile are not recovered.
+  event group_rejoined(convo_id: tstr)
   ; The delivery node's state changed: "initialising", "online", "offline",
   ; "error" or "stopped", with detail carrying a human-readable reason where
   ; there is one. Reaching "online" is how a caller learns init() has finished
