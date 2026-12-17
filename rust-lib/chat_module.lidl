@@ -110,9 +110,13 @@ module chat_module {
     ; back), or "unknown" (not yet learned, and always for a direct
     ; conversation).
     state: tstr
-    ; How long, in milliseconds, a rejoin_group request already sent has left
-    ; to be answered; zero when none is waiting. rejoin_group asks no one new
-    ; until it reaches zero.
+    ; Where this installation's rejoin_group request stands: "none" (none was
+    ; sent, or the group is no longer forked), "waiting" (it may still be
+    ; answered) or "unanswered" (its wait is over and the group is still
+    ; forked: the next rejoin_group asks another member).
+    rejoin: tstr
+    ; How long, in milliseconds, a "waiting" request has left to be answered;
+    ; zero otherwise. rejoin_group asks no one new until it reaches zero.
     rejoin_wait_ms: int
   }
 

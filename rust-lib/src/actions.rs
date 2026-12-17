@@ -870,8 +870,8 @@ fn name_accounts(data: &mut DebugData, accounts: &[(String, String)]) {
     }
 }
 
-/// Whether this installation is in step with the group `convo_id`, and how long
-/// a rejoin request has left to be answered. Like `list_group_members` it has
+/// Whether this installation is in step with the group `convo_id`, and where
+/// its rejoin request stands. Like `list_group_members` it has
 /// no error channel: an unknown or history-only conversation, or a client
 /// error (logged), reads as "unknown".
 pub(crate) fn get_group_sync(convo_id: &str) -> GroupSync {
@@ -890,11 +890,12 @@ pub(crate) fn get_group_sync(convo_id: &str) -> GroupSync {
             }
         }
     };
-    let wait =
-        with_display(|d| rejoin::wait_left(d.rejoins.get(convo_id).copied(), Instant::now()));
+    let asked_at = with_display(|d| d.rejoins.get(convo_id).copied());
+    let now = Instant::now();
     GroupSync {
         state: state.to_owned(),
-        rejoin_wait_ms: wait.as_millis() as i64,
+        rejoin: rejoin::rejoin_str(asked_at, now).to_owned(),
+        rejoin_wait_ms: rejoin::wait_left(asked_at, now).as_millis() as i64,
     }
 }
 

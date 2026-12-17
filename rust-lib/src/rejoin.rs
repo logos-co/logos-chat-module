@@ -50,6 +50,15 @@ pub(crate) fn wait_left(asked_at: Option<Instant>, now: Instant) -> Duration {
     })
 }
 
+/// The `rejoin` wire form of `GroupSync`.
+pub(crate) fn rejoin_str(asked_at: Option<Instant>, now: Instant) -> &'static str {
+    match step(asked_at, now) {
+        Step::Request => "none",
+        Step::Wait(_) => "waiting",
+        Step::Retry => "unanswered",
+    }
+}
+
 /// The `outcome` of a successful `rejoin_group`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Outcome {
@@ -100,6 +109,14 @@ mod tests {
     #[test]
     fn nothing_waits_without_a_request() {
         assert_eq!(wait_left(None, Instant::now()), Duration::ZERO);
+    }
+
+    #[test]
+    fn a_request_is_waiting_then_unanswered() {
+        let asked = Instant::now();
+        assert_eq!(rejoin_str(None, asked), "none");
+        assert_eq!(rejoin_str(Some(asked), asked), "waiting");
+        assert_eq!(rejoin_str(Some(asked), asked + REJOIN_WAIT), "unanswered");
     }
 
     #[test]
