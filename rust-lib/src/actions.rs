@@ -890,7 +890,11 @@ pub(crate) fn get_group_sync(convo_id: &str) -> GroupSync {
             }
         }
     };
-    let asked_at = with_display(|d| d.rejoins.get(convo_id).copied());
+    let asked_at = if state == "forked" {
+        with_display(|d| d.rejoins.get(convo_id).copied())
+    } else {
+        None
+    };
     let now = Instant::now();
     GroupSync {
         state: state.to_owned(),
@@ -1021,6 +1025,7 @@ pub(crate) fn delete_conversation(convo_id: &str) -> Result<(), CoreError> {
         let chat_db = d.chat_db.as_mut().ok_or(CoreError::NotInit)?;
         persistence::delete_chat(chat_db, convo_id)?;
         d.state.chats.remove(convo_id);
+        d.rejoins.remove(convo_id);
         d.state.deleted.insert(convo_id.to_owned());
         Ok(())
     })?;
