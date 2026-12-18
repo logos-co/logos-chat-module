@@ -234,6 +234,20 @@ module chat_module {
   ; account each member's signer acts for. Other conversations report an empty
   ; object. Fails on an unknown or history_only convo_id.
   method get_debug_data(convo_id: tstr) -> result
+  ; How the conversation convo_id is doing, as the chat core reports it:
+  ; "healthy", "paused" (it takes no changes for now, as while a member is ahead
+  ; and this installation catches up), "needs_repair" (this installation left
+  ; the group's state and cannot read part of it: offer repair_conversation),
+  ; "closed" (it has ended and cannot be repaired), or "unknown" (an unknown or
+  ; history_only conversation, or a chat core that cannot tell).
+  method get_conversation_status(convo_id: tstr) -> tstr
+  ; Ask the chat core to repair the conversation convo_id, typically once
+  ; get_conversation_status reports "needs_repair". The chat core decides what
+  ; that takes and whether there is anything to do; follow it with
+  ; conversation_status_changed, and conversation_rejoined once this
+  ; installation is back in. Fails on an unknown or history_only convo_id, and
+  ; when the chat core cannot repair it, as for a direct conversation.
+  method repair_conversation(convo_id: tstr) -> result
   ; Encrypt content and publish it to the conversation, then record it here and
   ; raise message_sent. Success means the message was handed to delivery_module,
   ; not that delivery sent it or that any peer received it. Fails on an unknown
@@ -280,6 +294,14 @@ module chat_module {
   event members_changed(convo_id: tstr)
   ; A conversation was deleted on this installation.
   event conversation_deleted(convo_id: tstr)
+  ; A conversation's get_conversation_status status changed to status. On
+  ; "needs_repair" this installation can no longer read part of the group:
+  ; offer repair_conversation.
+  event conversation_status_changed(convo_id: tstr, status: tstr)
+  ; A repair_conversation landed: the group is readable again from the commit
+  ; that re-added this installation. Messages sent on the other branch
+  ; meanwhile are not recovered.
+  event conversation_rejoined(convo_id: tstr)
   ; The delivery node's state changed: "initialising", "online", "offline",
   ; "error" or "stopped", with detail carrying a human-readable reason where
   ; there is one. Reaching "online" is how a caller learns init() has finished

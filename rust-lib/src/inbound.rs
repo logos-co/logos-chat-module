@@ -31,8 +31,9 @@ use logos_generic_chat::{
 use logos_rust_sdk::{EventData, EventSubscription};
 
 use crate::actions::{
-    record_conversation_started, record_members_changed, record_message_delivered,
-    record_message_received, record_node_started, set_delivery_state,
+    record_conversation_rejoined, record_conversation_started, record_conversation_status_changed,
+    record_members_changed, record_message_delivered, record_message_received, record_node_started,
+    set_delivery_state,
 };
 use crate::delivery::Subscribes;
 use crate::delivery_module::MessageReceivedEvent;
@@ -398,6 +399,12 @@ fn run_events(events: Receiver<Event>, subscribes: Subscribes) {
                 message_id,
             } => {
                 record_message_delivered(&convo_id, &message_id);
+            }
+            Event::ConversationStatusChanged { convo_id, status } => {
+                record_conversation_status_changed(&convo_id, status);
+            }
+            Event::ConversationRejoined { convo_id } => {
+                record_conversation_rejoined(&convo_id);
             }
             Event::InboundError { message } => {
                 tracing::warn!("inbound error: {message}");

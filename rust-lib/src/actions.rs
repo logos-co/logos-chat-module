@@ -20,13 +20,14 @@ use logos_account::{
     Ed25519VerifyingKey, ProfileRead, ProfileWrite,
 };
 use logos_generic_chat::{
-    ChatClientBuilder, ClientError, ContactRegistry, DebugData, GroupMetadata, Installation,
-    PendingInstallation, RegistryPublishMode, SqliteStore, StorageConfig,
+    ChatClientBuilder, ClientError, ContactRegistry, ConvoStatus, DebugData, GroupMetadata,
+    Installation, PendingInstallation, RegistryPublishMode, SqliteStore, StorageConfig,
 };
 use message_store::Direction;
 
 use crate::delivery::{delivery_outcome, SdkDelivery, SdkPublisher, Subscribes};
 use crate::display_name::DisplayNameError;
+use crate::status;
 use crate::{Conversation, GroupMember, Message, Status};
 
 /// The devnet registry: DirectV1 publishes this installation's key package there
@@ -867,6 +868,35 @@ fn name_accounts(data: &mut DebugData, accounts: &[(String, String)]) {
     }
 }
 
+/// How the conversation `convo_id` is doing. Like `list_group_members` it has
+/// no error channel: an unknown or history-only conversation, or a client error
+/// (logged), reads as "unknown".
+pub(crate) fn get_conversation_status(convo_id: &str) -> &'static str {
+    if check_live(convo_id).is_err() {
+        return "unknown";
+    }
+    match with_client(|client| client.conversation_status(convo_id)) {
+        Ok(Ok(status)) => status::status_str(status),
+        Ok(Err(e)) => {
+            tracing::warn!("get_conversation_status failed: {e}");
+            "unknown"
+        }
+        Err(e) => {
+            tracing::warn!("get_conversation_status: {e}");
+            "unknown"
+        }
+    }
+}
+
+/// Ask libchat to repair the conversation `convo_id`; what that takes, and
+/// whether there is anything to do, is libchat's call.
+pub(crate) fn repair_conversation(convo_id: &str) -> Result<(), CoreError> {
+    check_live(convo_id)?;
+    with_client(|client| client.repair_conversation(convo_id))??;
+    tracing::info!("repair_conversation {convo_id}");
+    Ok(())
+}
+
 pub(crate) fn list_conversations() -> Vec<Conversation> {
     with_display(|d| {
         d.state
@@ -1169,6 +1199,31 @@ pub(crate) fn record_members_changed(convo_id: &str) {
             return;
         }
         crate::emit_members_changed(convo_id);
+    });
+}
+
+/// Surface a conversation's new status (the client's
+/// `ConversationStatusChanged` event). Called from the event consumer thread;
+/// takes only the display lock.
+pub(crate) fn record_conversation_status_changed(convo_id: &str, status: ConvoStatus) {
+    let status = status::status_str(status);
+    with_display(|d| {
+        if d.state.deleted.contains(convo_id) || !d.state.chats.contains_key(convo_id) {
+            return;
+        }
+        crate::emit_conversation_status_changed(convo_id, status);
+    });
+}
+
+/// Surface that this installation was brought back into a conversation (the
+/// client's `ConversationRejoined` event). Called from the event consumer
+/// thread; takes only the display lock.
+pub(crate) fn record_conversation_rejoined(convo_id: &str) {
+    with_display(|d| {
+        if d.state.deleted.contains(convo_id) || !d.state.chats.contains_key(convo_id) {
+            return;
+        }
+        crate::emit_conversation_rejoined(convo_id);
     });
 }
 

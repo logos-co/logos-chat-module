@@ -41,6 +41,7 @@ mod module;
 mod names;
 mod panic_hook;
 mod persistence;
+mod status;
 
 use serde_json::Value;
 
@@ -189,6 +190,16 @@ impl ChatModule for ChatModuleImpl {
     fn get_debug_data(&mut self, convo_id: String) -> Result<Value, String> {
         actions::get_debug_data(&convo_id)
             .map(Value::Object)
+            .map_err(|e| e.to_string())
+    }
+
+    fn get_conversation_status(&mut self, convo_id: String) -> String {
+        actions::get_conversation_status(&convo_id).to_owned()
+    }
+
+    fn repair_conversation(&mut self, convo_id: String) -> Result<Value, String> {
+        actions::repair_conversation(&convo_id)
+            .map(|()| Value::Null)
             .map_err(|e| e.to_string())
     }
 
