@@ -913,17 +913,18 @@ pub(crate) fn rejoin_group(convo_id: &str) -> Result<serde_json::Value, CoreErro
         if !matches!(client.group_sync_state(convo_id)?, SyncState::Forked { .. }) {
             return Err(CoreError::NotForked);
         }
-        let now = Instant::now();
-        let (sent, outcome) =
-            match rejoin::step(with_display(|d| d.rejoins.get(convo_id).copied()), now) {
-                Step::Wait(left) => return Ok((Outcome::Waiting, left)),
-                Step::Request => (client.request_readd(convo_id)?, Outcome::Requested),
-                Step::Retry => (client.retry_readd(convo_id)?, Outcome::Retried),
-            };
+        let (sent, outcome) = match rejoin::step(
+            with_display(|d| d.rejoins.get(convo_id).copied()),
+            Instant::now(),
+        ) {
+            Step::Wait(left) => return Ok((Outcome::Waiting, left)),
+            Step::Request => (client.request_readd(convo_id)?, Outcome::Requested),
+            Step::Retry => (client.retry_readd(convo_id)?, Outcome::Retried),
+        };
         if sent == 0 {
             return Ok((Outcome::NoOneToAsk, Duration::ZERO));
         }
-        with_display_mut(|d| d.rejoins.insert(convo_id.to_owned(), now));
+        with_display_mut(|d| d.rejoins.insert(convo_id.to_owned(), Instant::now()));
         Ok((outcome, REJOIN_WAIT))
     })??;
     tracing::info!("rejoin_group {convo_id}: {}", outcome.as_str());
