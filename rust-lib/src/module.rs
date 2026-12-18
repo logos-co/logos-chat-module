@@ -19,11 +19,10 @@
 //! takes only the display lock to record the result, so it never waits on the
 //! client lock either.
 
-use std::collections::HashMap;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread::JoinHandle;
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use components::{CachedAuth, HttpAuthClient};
 use logos_account::Account;
@@ -223,9 +222,6 @@ pub(crate) struct Display {
     /// own address is never read back from the registry.
     pub own_name: String,
     pub names: Names,
-    /// When this installation last asked each group that needs repair to re-add
-    /// it, until it rejoins or the group no longer needs repair.
-    pub rejoins: HashMap<String, Instant>,
 }
 
 impl Default for Display {
@@ -237,7 +233,6 @@ impl Default for Display {
             address: String::new(),
             own_name: String::new(),
             names: Names::default(),
-            rejoins: HashMap::new(),
         }
     }
 }
