@@ -223,8 +223,8 @@ pub(crate) struct Display {
     /// own address is never read back from the registry.
     pub own_name: String,
     pub names: Names,
-    /// When this installation last asked each forked group to re-add it, until
-    /// it rejoins or the group is no longer forked.
+    /// When this installation last asked each group that needs repair to re-add
+    /// it, until it rejoins or the group no longer needs repair.
     pub rejoins: HashMap<String, Instant>,
 }
 

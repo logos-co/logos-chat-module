@@ -193,8 +193,8 @@ impl ChatModule for ChatModuleImpl {
             .map_err(|e| e.to_string())
     }
 
-    fn get_group_sync(&mut self, convo_id: String) -> GroupSync {
-        actions::get_group_sync(&convo_id)
+    fn get_conversation_status(&mut self, convo_id: String) -> ConversationStatus {
+        actions::get_conversation_status(&convo_id)
     }
 
     fn rejoin_group(&mut self, convo_id: String) -> Result<Value, String> {

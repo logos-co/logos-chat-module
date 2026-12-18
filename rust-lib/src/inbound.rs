@@ -31,7 +31,7 @@ use logos_generic_chat::{
 use logos_rust_sdk::{EventData, EventSubscription};
 
 use crate::actions::{
-    record_conversation_started, record_group_rejoined, record_group_sync_changed,
+    record_conversation_rejoined, record_conversation_started, record_conversation_status_changed,
     record_members_changed, record_message_delivered, record_message_received, record_node_started,
     set_delivery_state,
 };
@@ -400,11 +400,11 @@ fn run_events(events: Receiver<Event>, subscribes: Subscribes) {
             } => {
                 record_message_delivered(&convo_id, &message_id);
             }
-            Event::GroupSyncChanged { convo_id, state } => {
-                record_group_sync_changed(&convo_id, &state);
+            Event::ConversationStatusChanged { convo_id, status } => {
+                record_conversation_status_changed(&convo_id, status);
             }
             Event::ConversationRejoined { convo_id } => {
-                record_group_rejoined(&convo_id);
+                record_conversation_rejoined(&convo_id);
             }
             Event::InboundError { message } => {
                 tracing::warn!("inbound error: {message}");

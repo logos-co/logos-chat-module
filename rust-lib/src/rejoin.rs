@@ -1,23 +1,24 @@
-//! Bringing this installation back into a forked GroupV3 group: the sync state
-//! the UI reads, and which of libchat's two re-add calls one "Rejoin" control
-//! makes.
+//! Bringing this installation back into a GroupV3 group that needs repair: the
+//! status the UI reads, and which of libchat's two re-add calls one "Rejoin"
+//! control makes.
 
 use std::time::{Duration, Instant};
 
-use logos_generic_chat::SyncState;
+use logos_generic_chat::ConvoStatus;
 
 /// How long libchat waits for the Welcome that answers a re-add request (its
 /// `READD_WELCOME_WAIT`, which it does not export). Asking the next member any
 /// sooner can have two members repair at once, which forks the group again.
 pub(crate) const REJOIN_WAIT: Duration = Duration::from_secs(360);
 
-/// The `state` wire form of `GroupSync` and `group_sync_changed`.
-pub(crate) fn sync_state_str(state: &SyncState) -> &'static str {
-    match state {
-        SyncState::Synced => "synced",
-        SyncState::Lagging { .. } => "lagging",
-        SyncState::Suspect { .. } => "suspect",
-        SyncState::Forked { .. } => "forked",
+/// The `status` wire form of `ConversationStatus` and
+/// `conversation_status_changed`.
+pub(crate) fn status_str(status: ConvoStatus) -> &'static str {
+    match status {
+        ConvoStatus::Healthy => "healthy",
+        ConvoStatus::Paused => "paused",
+        ConvoStatus::NeedsRepair => "needs_repair",
+        ConvoStatus::Closed => "closed",
         _ => "unknown",
     }
 }
@@ -50,7 +51,7 @@ pub(crate) fn wait_left(asked_at: Option<Instant>, now: Instant) -> Duration {
     })
 }
 
-/// The `rejoin` wire form of `GroupSync`.
+/// The `rejoin` wire form of `ConversationStatus`.
 pub(crate) fn rejoin_str(asked_at: Option<Instant>, now: Instant) -> &'static str {
     match step(asked_at, now) {
         Step::Request => "none",
@@ -120,18 +121,11 @@ mod tests {
     }
 
     #[test]
-    fn sync_states_are_lowercase_on_the_wire() {
-        assert_eq!(sync_state_str(&SyncState::Unknown), "unknown");
-        assert_eq!(sync_state_str(&SyncState::Synced), "synced");
-        assert_eq!(
-            sync_state_str(&SyncState::Lagging { peer_epoch: 3 }),
-            "lagging"
-        );
-        assert_eq!(sync_state_str(&SyncState::Suspect { epoch: 3 }), "suspect");
-        assert_eq!(
-            sync_state_str(&SyncState::Forked { at_or_before: 3 }),
-            "forked"
-        );
+    fn statuses_are_snake_case_on_the_wire() {
+        assert_eq!(status_str(ConvoStatus::Healthy), "healthy");
+        assert_eq!(status_str(ConvoStatus::Paused), "paused");
+        assert_eq!(status_str(ConvoStatus::NeedsRepair), "needs_repair");
+        assert_eq!(status_str(ConvoStatus::Closed), "closed");
     }
 
     #[test]

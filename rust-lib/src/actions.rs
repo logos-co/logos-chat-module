@@ -20,15 +20,15 @@ use logos_account::{
     Ed25519VerifyingKey, ProfileRead, ProfileWrite,
 };
 use logos_generic_chat::{
-    ChatClientBuilder, ClientError, ContactRegistry, DebugData, GroupMetadata, Installation,
-    PendingInstallation, RegistryPublishMode, SqliteStore, StorageConfig, SyncState,
+    ChatClientBuilder, ClientError, ContactRegistry, ConvoStatus, DebugData, GroupMetadata,
+    Installation, PendingInstallation, RegistryPublishMode, SqliteStore, StorageConfig,
 };
 use message_store::Direction;
 
 use crate::delivery::{delivery_outcome, SdkDelivery, SdkPublisher, Subscribes};
 use crate::display_name::DisplayNameError;
 use crate::rejoin::{self, Outcome, Step, REJOIN_WAIT};
-use crate::{Conversation, GroupMember, GroupSync, Message, Status};
+use crate::{Conversation, ConversationStatus, GroupMember, Message, Status};
 
 /// The devnet registry: DirectV1 publishes this installation's key package there
 /// and fetches a peer's, and every account's log lives there too. Used unless
@@ -73,8 +73,8 @@ pub(crate) enum CoreError {
     DisplayName(#[from] DisplayNameError),
     #[error("publishing the account's log failed: {0}")]
     Account(#[from] AccountError),
-    #[error("the group is not forked")]
-    NotForked,
+    #[error("the conversation does not need repair")]
+    NoRepairNeeded,
 }
 
 /// Failure modes for [`initialize`].
@@ -870,48 +870,47 @@ fn name_accounts(data: &mut DebugData, accounts: &[(String, String)]) {
     }
 }
 
-/// Whether this installation is in step with the group `convo_id`, and where
-/// its rejoin request stands. Like `list_group_members` it has
-/// no error channel: an unknown or history-only conversation, or a client
-/// error (logged), reads as "unknown".
-pub(crate) fn get_group_sync(convo_id: &str) -> GroupSync {
-    let state = if check_live(convo_id).is_err() {
+/// How the conversation `convo_id` is doing, and where its rejoin request
+/// stands. Like `list_group_members` it has no error channel: an unknown or
+/// history-only conversation, or a client error (logged), reads as "unknown".
+pub(crate) fn get_conversation_status(convo_id: &str) -> ConversationStatus {
+    let status = if check_live(convo_id).is_err() {
         "unknown"
     } else {
-        match with_client(|client| client.group_sync_state(convo_id)) {
-            Ok(Ok(state)) => rejoin::sync_state_str(&state),
+        match with_client(|client| client.conversation_status(convo_id)) {
+            Ok(Ok(status)) => rejoin::status_str(status),
             Ok(Err(e)) => {
-                tracing::warn!("get_group_sync failed: {e}");
+                tracing::warn!("get_conversation_status failed: {e}");
                 "unknown"
             }
             Err(e) => {
-                tracing::warn!("get_group_sync: {e}");
+                tracing::warn!("get_conversation_status: {e}");
                 "unknown"
             }
         }
     };
-    let asked_at = if state == "forked" {
+    let asked_at = if status == "needs_repair" {
         with_display(|d| d.rejoins.get(convo_id).copied())
     } else {
         None
     };
     let now = Instant::now();
-    GroupSync {
-        state: state.to_owned(),
+    ConversationStatus {
+        status: status.to_owned(),
         rejoin: rejoin::rejoin_str(asked_at, now).to_owned(),
         rejoin_wait_ms: rejoin::wait_left(asked_at, now).as_millis() as i64,
     }
 }
 
-/// Ask the forked group `convo_id` to re-add this installation: the member
+/// Ask the group `convo_id`, which needs repair, to re-add this installation: the member
 /// libchat picks on the first call, nobody while that request may still be
 /// answered ([`REJOIN_WAIT`]), and the next member after it. Decided and sent
 /// under the client lock, so two calls at once can't both ask.
 pub(crate) fn rejoin_group(convo_id: &str) -> Result<serde_json::Value, CoreError> {
     check_live(convo_id)?;
     let (outcome, wait) = with_client(|client| -> Result<(Outcome, Duration), CoreError> {
-        if !matches!(client.group_sync_state(convo_id)?, SyncState::Forked { .. }) {
-            return Err(CoreError::NotForked);
+        if client.conversation_status(convo_id)? != ConvoStatus::NeedsRepair {
+            return Err(CoreError::NoRepairNeeded);
         }
         let (sent, outcome) = match rejoin::step(
             with_display(|d| d.rejoins.get(convo_id).copied()),
@@ -1240,33 +1239,33 @@ pub(crate) fn record_members_changed(convo_id: &str) {
     });
 }
 
-/// Surface a group's new sync state (the client's `GroupSyncChanged` event).
-/// A group no longer forked forgets its rejoin request, so a later fork starts
-/// with a fresh one. Called from the event consumer thread; takes only the
-/// display lock.
-pub(crate) fn record_group_sync_changed(convo_id: &str, state: &SyncState) {
-    let state = rejoin::sync_state_str(state);
+/// Surface a conversation's new status (the client's
+/// `ConversationStatusChanged` event). One that no longer needs repair forgets
+/// its rejoin request, so a later fork starts with a fresh one. Called from the
+/// event consumer thread; takes only the display lock.
+pub(crate) fn record_conversation_status_changed(convo_id: &str, status: ConvoStatus) {
+    let status = rejoin::status_str(status);
     with_display_mut(|d| {
-        if state != "forked" {
+        if status != "needs_repair" {
             d.rejoins.remove(convo_id);
         }
         if d.state.deleted.contains(convo_id) || !d.state.chats.contains_key(convo_id) {
             return;
         }
-        crate::emit_group_sync_changed(convo_id, state);
+        crate::emit_conversation_status_changed(convo_id, status);
     });
 }
 
 /// Surface that a re-add this installation asked for landed (the client's
 /// `ConversationRejoined` event). Called from the event consumer thread; takes
 /// only the display lock.
-pub(crate) fn record_group_rejoined(convo_id: &str) {
+pub(crate) fn record_conversation_rejoined(convo_id: &str) {
     with_display_mut(|d| {
         d.rejoins.remove(convo_id);
         if d.state.deleted.contains(convo_id) || !d.state.chats.contains_key(convo_id) {
             return;
         }
-        crate::emit_group_rejoined(convo_id);
+        crate::emit_conversation_rejoined(convo_id);
     });
 }
 
