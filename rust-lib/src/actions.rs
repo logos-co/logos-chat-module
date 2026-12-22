@@ -24,6 +24,7 @@ use logos_generic_chat::{
     Installation, PendingInstallation, RegistryPublishMode, SqliteStore, StorageConfig,
 };
 use message_store::Direction;
+use serde_json::Value;
 
 use crate::delivery::{delivery_outcome, SdkDelivery, SdkPublisher, Subscribes};
 use crate::display_name::DisplayNameError;
@@ -47,9 +48,13 @@ const DELIVERY_CONFIG_PATH_ENV: &str = "LOGOS_CHAT_DELIVERY_CONFIG_PATH";
 /// and so how long a revoked signer can still pass.
 const AUTH_CACHE_TTL: Duration = Duration::from_secs(30 * 60);
 
+/// How long [`status`] waits for delivery's answer before it gives the last
+/// availability delivery reported.
+const STATUS_READ_TIMEOUT: Duration = Duration::from_secs(2);
+
 use crate::module::{
-    module, now_ms, short_label, with_display, with_display_mut, Client, DeliveryState,
-    DeliveryStateKind, Display, ModuleState, LIBCHAT_PERSISTENCE_ENABLED,
+    module, now_ms, short_label, with_display, with_display_mut, Availability, Client,
+    DeliveryState, DeliveryStateKind, Display, ModuleState, LIBCHAT_PERSISTENCE_ENABLED,
 };
 use crate::names::Names;
 use crate::persistence::{self, display_message, ChatSession, ConversationKind};
@@ -379,7 +384,9 @@ fn registry_url(override_url: Option<String>) -> String {
 /// telling this module's own node from an adopted one.
 ///
 /// With `config_path`, the file's contents must parse as a JSON object and are
-/// used verbatim; otherwise the config is the layered shape for `preset`.
+/// used verbatim; otherwise the config is the layered shape for `preset`, with
+/// kademlia inside the node: this module does not depend on `libp2p_module`,
+/// where delivery_module runs it by default.
 ///
 /// # Errors
 /// When the file cannot be read, or does not hold a JSON object.
@@ -394,7 +401,7 @@ fn delivery_config(preset: &str, config_path: Option<&str>) -> Result<(String, S
         let config = serde_json::json!({
             "mode": "Core",
             "preset": preset,
-            "messagingOverrides": { "logLevel": "ERROR" },
+            "messagingOverrides": { "logLevel": "ERROR", "pluginKadDiscovery": false },
         });
         return Ok((config.to_string(), format!("preset {preset}")));
     };
@@ -998,12 +1005,27 @@ pub(crate) fn delete_conversation(convo_id: &str) -> Result<(), CoreError> {
 
 // ── Status ───────────────────────────────────────────────────────────────────
 
+/// Asks delivery for the availability, because its events leave out a budget
+/// that only went down. Falls back to the last one reported.
 pub(crate) fn status() -> Status {
-    with_display(|d| Status {
-        convo_count: d.state.chats.len() as i64,
-        delivery_state: d.delivery_state.state.as_str().to_string(),
-        detail: d.delivery_state.detail.clone(),
-        delivery_adopted: d.delivery_state.adopted,
+    let current = with_display(|d| d.delivery_state.started)
+        .then(|| {
+            crate::modules()
+                .delivery_module
+                .get_connection_state_with_timeout(STATUS_READ_TIMEOUT)
+        })
+        .and_then(|res| delivery_outcome(res).ok())
+        .map(|state| Availability::new(&state["send"], &state["receive"]));
+    with_display(|d| {
+        let availability = current.unwrap_or_else(|| d.delivery_state.availability.clone());
+        Status {
+            convo_count: d.state.chats.len() as i64,
+            delivery_state: d.delivery_state.state.as_str().to_string(),
+            detail: d.delivery_state.detail.clone(),
+            delivery_adopted: d.delivery_state.adopted,
+            send: availability.send.into_iter().collect(),
+            receive: availability.receive.into_iter().collect(),
+        }
     })
 }
 
@@ -1012,19 +1034,60 @@ pub(crate) fn status() -> Status {
 /// Update delivery state and emit a plugin event. No-op if `state` matches
 /// the current value. Operates on the display, which holds delivery_state.
 pub(crate) fn set_delivery_state(d: &mut Display, state: DeliveryStateKind, detail: &str) {
-    if d.delivery_state.state == state && d.delivery_state.detail == detail {
+    let availability = d.delivery_state.availability.clone();
+    update_delivery(d, state, detail, availability);
+}
+
+/// Record whether delivery can send and receive. Emits like
+/// [`set_delivery_state`], with the state as it stands.
+pub(crate) fn set_availability(d: &mut Display, availability: Availability) {
+    let (state, detail) = (d.delivery_state.state, d.delivery_state.detail.clone());
+    update_delivery(d, state, &detail, availability);
+}
+
+/// Record a delivery state and availability that arrived together, with one
+/// event for both. No-op if neither changed.
+pub(crate) fn update_delivery(
+    d: &mut Display,
+    state: DeliveryStateKind,
+    detail: &str,
+    availability: Availability,
+) {
+    let s = &mut d.delivery_state;
+    let state_changed = s.state != state || s.detail != detail;
+    let availability_changed = s.availability != availability;
+    if !state_changed && !availability_changed {
         return;
     }
-    d.delivery_state.state = state;
-    d.delivery_state.detail = detail.to_owned();
-    // The transitions, not the polling: this returns early while the state
-    // stands, so a line here is one thing actually changing.
-    match (state, detail) {
-        (DeliveryStateKind::Error, _) => tracing::error!("delivery failed: {detail}"),
-        (_, "") => tracing::info!("delivery is {}", state.as_str()),
-        _ => tracing::info!("delivery is {}: {detail}", state.as_str()),
+    s.state = state;
+    s.detail = detail.to_owned();
+    s.availability = availability;
+    if state_changed {
+        match (state, detail) {
+            (DeliveryStateKind::Error, _) => tracing::error!("delivery failed: {detail}"),
+            (_, "") => tracing::info!("delivery is {}", state.as_str()),
+            _ => tracing::info!("delivery is {}: {detail}", state.as_str()),
+        }
     }
-    crate::emit_delivery_state_changed(state.as_str(), detail, d.delivery_state.adopted);
+    let send: Value = s.availability.send.clone().into();
+    let receive: Value = s.availability.receive.clone().into();
+    if availability_changed {
+        tracing::info!("delivery send: {send}, receive: {receive}");
+    }
+    crate::emit_delivery_state_changed(state.as_str(), detail, s.adopted, &send, &receive);
+}
+
+/// Ask delivery whether it can send and receive. `connectionStateChanged` fires
+/// on changes only, so a node that ran before this init has nothing to report.
+pub(crate) fn read_availability() {
+    crate::modules()
+        .delivery_module
+        .get_connection_state_async(|res| match delivery_outcome(res) {
+            Ok(state) => with_display_mut(|d| {
+                set_availability(d, Availability::new(&state["send"], &state["receive"]));
+            }),
+            Err(e) => tracing::warn!("delivery_module.getConnectionState failed: {e}"),
+        });
 }
 
 /// Record delivery's `nodeStarted` as the outcome of the start this init
@@ -1268,6 +1331,7 @@ mod tests {
     use account_log::{AccountAddr, SignedAccountLog};
 
     use super::*;
+    use serde_json::json;
 
     const KEY: &str = "rust-chat-test";
 
@@ -1278,6 +1342,7 @@ mod tests {
         assert_eq!(config["mode"], "Core");
         assert_eq!(config["preset"], "logos.dev");
         assert_eq!(config["messagingOverrides"]["logLevel"], "ERROR");
+        assert_eq!(config["messagingOverrides"]["pluginKadDiscovery"], false);
         assert_eq!(source, "preset logos.dev");
     }
 
@@ -1637,5 +1702,28 @@ mod tests {
         record_node_started(&mut d, true, "");
         record_node_started(&mut d, false, "another consumer's start failed");
         assert_eq!(d.delivery_state.state, DeliveryStateKind::Online);
+    }
+
+    #[test]
+    fn a_change_of_state_keeps_the_availability_and_the_other_way_round() {
+        let availability = Availability::new(
+            &json!({"available": false, "reason": "rate_limit_pending"}),
+            &json!({"available": true}),
+        );
+        let mut d = display_starting();
+        set_availability(&mut d, availability.clone());
+        assert_eq!(d.delivery_state.state, DeliveryStateKind::Initialising);
+
+        record_node_started(&mut d, true, "");
+        assert_eq!(d.delivery_state.state, DeliveryStateKind::Online);
+        assert_eq!(d.delivery_state.availability, availability);
+    }
+
+    #[test]
+    fn an_availability_that_is_no_object_reads_as_unknown() {
+        assert_eq!(
+            Availability::new(&json!(null), &json!("yes")),
+            Availability::default()
+        );
     }
 }
