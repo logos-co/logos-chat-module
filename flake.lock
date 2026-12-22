@@ -6351,11 +6351,11 @@
         "rln_module": "rln_module"
       },
       "locked": {
-        "lastModified": 1797902657,
-        "narHash": "sha256-xVdTDI0U5CSQWOIHqcQhIrlyVUNjyYtlWzFOG7ZCugM=",
+        "lastModified": 1797903854,
+        "narHash": "sha256-g+3/R8tocCfDmVMUXhghz1RMIyxUeevf+OpJWEDSfwY=",
         "owner": "logos-co",
         "repo": "logos-delivery-module",
-        "rev": "3b2cf76fbbc9403f464d4f47932ecc7e7c573527",
+        "rev": "4fa1ad4f07cb9052d10d8c1552701efd78b3b65e",
         "type": "github"
       },
       "original": {

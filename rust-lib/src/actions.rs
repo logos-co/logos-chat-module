@@ -384,7 +384,9 @@ fn registry_url(override_url: Option<String>) -> String {
 /// telling this module's own node from an adopted one.
 ///
 /// With `config_path`, the file's contents must parse as a JSON object and are
-/// used verbatim; otherwise the config is the layered shape for `preset`.
+/// used verbatim; otherwise the config is the layered shape for `preset`, with
+/// kademlia inside the node: this module does not depend on `libp2p_module`,
+/// where delivery_module runs it by default.
 ///
 /// # Errors
 /// When the file cannot be read, or does not hold a JSON object.
@@ -399,7 +401,7 @@ fn delivery_config(preset: &str, config_path: Option<&str>) -> Result<(String, S
         let config = serde_json::json!({
             "mode": "Core",
             "preset": preset,
-            "messagingOverrides": { "logLevel": "ERROR" },
+            "messagingOverrides": { "logLevel": "ERROR", "pluginKadDiscovery": false },
         });
         return Ok((config.to_string(), format!("preset {preset}")));
     };
@@ -1340,6 +1342,7 @@ mod tests {
         assert_eq!(config["mode"], "Core");
         assert_eq!(config["preset"], "logos.dev");
         assert_eq!(config["messagingOverrides"]["logLevel"], "ERROR");
+        assert_eq!(config["messagingOverrides"]["pluginKadDiscovery"], false);
         assert_eq!(source, "preset logos.dev");
     }
 
