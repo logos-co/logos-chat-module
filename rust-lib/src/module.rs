@@ -95,6 +95,25 @@ pub(crate) struct DeliveryState {
     /// The node already existed and was not created by this process with its
     /// preset, so it keeps whatever settings it was created with.
     pub adopted: bool,
+    pub availability: Availability,
+}
+
+/// Whether delivery can send and receive, as delivery_module's
+/// `connectionStateChanged` and `getConnectionState` describe it. This module
+/// passes the two objects on unread; both are empty until the first report.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct Availability {
+    pub send: serde_json::Map<String, serde_json::Value>,
+    pub receive: serde_json::Map<String, serde_json::Value>,
+}
+
+impl Availability {
+    pub fn new(send: &serde_json::Value, receive: &serde_json::Value) -> Self {
+        Self {
+            send: send.as_object().cloned().unwrap_or_default(),
+            receive: receive.as_object().cloned().unwrap_or_default(),
+        }
+    }
 }
 
 impl DeliveryState {
@@ -105,6 +124,7 @@ impl DeliveryState {
             starting: false,
             started: false,
             adopted: false,
+            availability: Availability::default(),
         }
     }
 
@@ -115,6 +135,7 @@ impl DeliveryState {
             starting: false,
             started: false,
             adopted: false,
+            availability: Availability::default(),
         }
     }
 }

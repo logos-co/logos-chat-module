@@ -31,13 +31,13 @@ use logos_generic_chat::{
 use logos_rust_sdk::{EventData, EventSubscription};
 
 use crate::actions::{
-    record_conversation_rejoined, record_conversation_started, record_conversation_status_changed,
-    record_members_changed, record_message_delivered, record_message_received, record_node_started,
-    set_delivery_state,
+    read_availability, record_conversation_rejoined, record_conversation_started,
+    record_conversation_status_changed, record_members_changed, record_message_delivered,
+    record_message_received, record_node_started, set_availability, update_delivery,
 };
 use crate::delivery::Subscribes;
 use crate::delivery_module::MessageReceivedEvent;
-use crate::module::{with_display, with_display_mut, DeliveryStateKind};
+use crate::module::{with_display, with_display_mut, Availability, DeliveryStateKind};
 use crate::persistence::ConversationKind;
 
 const POLL_INTERVAL: Duration = Duration::from_millis(50);
@@ -136,13 +136,19 @@ fn run_bridge(
                 crate::delivery_module::DeliveryModuleClient::decode_node_started(evt)
             {
                 with_display_mut(|d| record_node_started(d, started.success, &started.message));
+                if with_display(|d| d.delivery_state.started) {
+                    read_availability();
+                }
             }
         });
         drain(&mut conn, |evt| {
             if let Some(state) =
                 crate::delivery_module::DeliveryModuleClient::decode_connection_state_changed(evt)
             {
-                handle_connection_state(&state.connection_status);
+                handle_connection_state(
+                    &state.connection_status,
+                    Availability::new(&state.send, &state.receive),
+                );
             }
         });
 
@@ -424,14 +430,15 @@ fn kind_for_class(class: ConversationClass) -> ConversationKind {
     }
 }
 
-fn handle_connection_state(status: &str) {
-    // delivery_module's `connectionStateChanged` carries only a status (its
-    // second field is a timestamp, not a human detail), so detail stays empty.
-    with_display_mut(|d| {
-        if let Some(next) = connection_transition(d.delivery_state.started, status) {
-            set_delivery_state(d, next, "");
-        }
-    });
+fn handle_connection_state(status: &str, availability: Availability) {
+    // delivery_module's `connectionStateChanged` carries no human detail of the
+    // status, so detail stays empty.
+    with_display_mut(
+        |d| match connection_transition(d.delivery_state.started, status) {
+            Some(next) => update_delivery(d, next, "", availability),
+            None => set_availability(d, availability),
+        },
+    );
 }
 
 /// The delivery state to move to for an upstream connectivity `status`, or
